@@ -12,7 +12,9 @@ import { NetClient } from './game/net/NetClient';
 import type { ServerMessage } from './game/net/protocol';
 import { pickPpm, canvasSize } from './game/quality';
 import { GameScene, type GameSceneData } from './game/scenes/GameScene';
-import { loadSettings } from './game/settings';
+import { installTestWheel } from './game/input/testWheel';
+import { startWheel } from './game/input/wheel';
+import { loadSettings, playKeys } from './game/settings';
 import { Voice } from './game/systems/voice';
 import { GameChat } from './game/ui/GameChat';
 import { guardLeave } from './game/ui/leaveGuard';
@@ -22,6 +24,14 @@ import { Menu } from './game/ui/Menu';
 // a verziószám a sarokban: ebből látszik, hogy a böngésző a legfrissebb játékot tölti-e be
 const versionBox = document.getElementById('version');
 if (versionBox) versionBox.textContent = `v${VERSION}`;
+
+// a kormány (játékvezérlő) figyelése; ?kormanyteszt: virtuális kormány a kipróbáláshoz
+// (?kormanyteszt=xbox: Xbox 360-as kormány, a pedálok a ravaszgombokon)
+{
+  const test = new URLSearchParams(window.location.search).get('kormanyteszt');
+  if (test !== null) installTestWheel(test === 'xbox');
+}
+startWheel();
 
 async function start(): Promise<void> {
   const map = await loadGameMap(mapUrl);
@@ -50,7 +60,7 @@ async function start(): Promise<void> {
       const settings = loadSettings();
       voice = new Voice((d) => link.send({ t: 'voice', d }));
       voice.setVolume(settings.volume / 100);
-      chat = new GameChat(settings.keys, (text) => link.send({ t: 'chat', text }), voice);
+      chat = new GameChat(playKeys(settings), (text) => link.send({ t: 'chat', text }), voice);
     }
     menu.hide();
 
@@ -78,7 +88,8 @@ async function start(): Promise<void> {
       map,
       ppm,
       world,
-      keys: loadSettings().keys,
+      keys: playKeys(loadSettings()),
+      wheel: loadSettings().wheel,
       volume: loadSettings().volume / 100,
       onLeave: () => link.send({ t: 'leave' }),
     };

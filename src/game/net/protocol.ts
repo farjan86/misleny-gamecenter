@@ -4,14 +4,14 @@
 // Elv: a kliens csak BEMENETET küld (TankInput), a szerver számol mindent, és
 // állapot-pillanatképeket (snap) meg eseményeket (ev) küld vissza.
 
-import { PICKUP_KINDS, TIMED_KINDS } from '../sim/pickups';
+import { PICKUP_KINDS, TIMED_KINDS, WEAPON_SLOTS } from '../sim/pickups';
 import type { MatchPlan, MatchSettings } from '../sim/match';
 import type { BarrelState, MineState, SmokeState } from '../sim/gadgets';
 import { VEHICLE_KINDS, type TurretState, type VehicleState } from '../sim/vehicles';
 import { TANK_LOOKS } from '../sim/world';
 import type { BulletState, OilState, PickupState, ShellKind, SimEvent, TankInput, TankState, WreckState } from '../sim/world';
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 /** a szimuláció ennyi lépésenként küld pillanatképet (60 Hz / 3 = 20 Hz) */
 export const SNAPSHOT_EVERY = 3;
 
@@ -146,6 +146,8 @@ export type ClientMessage =
   | { t: 'voice'; d: string }
   /** egyjátékos meccs indult a böngészőben (csak a statisztikához; a kapcsolat végéig érvényes) */
   | { t: 'solo' }
+  /** kormány-ellenőrzés: mit lát a játékos böngészője (a szerver a logs/kormany.txt-be írja; belépés nélkül is) */
+  | { t: 'wheelReport'; text: string }
   | { t: 'ping'; c: number };
 
 /** a saját (vagy a nézett) tank teljes állapota */
@@ -231,7 +233,9 @@ export type ServerMessage =
 // --- tömörítés ------------------------------------------------------------------
 
 export function packInput(input: TankInput): PackedInput {
-  const flags = (input.fire ? 1 : 0) | (input.drop ? 2 : 0) | (input.boost ? 4 : 0) | (input.deploy ? 8 : 0) | (input.mine ? 16 : 0) | (input.smoke ? 32 : 0) | (input.cloak ? 64 : 0);
+  // a fegyverváltás a jelzőbitek fölött: 0 = nincs, 1… = WEAPON_SLOTS[n − 1]
+  const pick = input.pick ? WEAPON_SLOTS.indexOf(input.pick) + 1 : 0;
+  const flags = (input.fire ? 1 : 0) | (input.drop ? 2 : 0) | (input.boost ? 4 : 0) | (input.deploy ? 8 : 0) | (input.mine ? 16 : 0) | (input.smoke ? 32 : 0) | (input.cloak ? 64 : 0) | (pick << 7);
   const packed: PackedInput = [input.throttle, input.turn, input.aim === null ? null : Math.round(input.aim * 1000) / 1000, flags];
   if (input.strike) packed.push(Math.round(input.strike.x * 10) / 10, Math.round(input.strike.y * 10) / 10);
   return packed;
@@ -253,6 +257,7 @@ export function unpackInput(packed: unknown): TankInput | null {
     mine: (flags & 16) !== 0,
     smoke: (flags & 32) !== 0,
     cloak: (flags & 64) !== 0,
+    pick: WEAPON_SLOTS[((flags >> 7) & 7) - 1] ?? null,
     strike: typeof sx === 'number' && typeof sy === 'number' && Number.isFinite(sx) && Number.isFinite(sy) ? { x: sx, y: sy } : null,
   };
 }
@@ -303,6 +308,7 @@ export function blankTank(id: number): TankState {
     homeAngle: 0,
     effects: { rapid: 0, ricochet: 0, speed: 0, allTerrain: 0, invulnerable: 0, radar: 0, super: 0, gun: 0 },
     weapon: null,
+    arsenal: [],
     tripleShots: 0,
     shield: 0,
     oil: 0,
@@ -435,6 +441,7 @@ export function packMe(t: TankState): Partial<TankState> {
     out: t.out,
     effects,
     weapon: t.weapon,
+    arsenal: [...t.arsenal],
     tripleShots: t.tripleShots,
     shield: t.shield,
     oil: t.oil,

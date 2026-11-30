@@ -34,6 +34,7 @@
       </div>
       <!-- ami éppen a tanknál van: fegyver, képességek, aktív tárgyak -->
       <div id="hud-loadout"></div>
+      <div id="hud-weapons" class="hidden" aria-hidden="true"><div class="wr-name"></div></div>
       <div id="hud-info" class="panel hidden">
         <div id="hud-info-body"></div>
         <div class="row">
@@ -158,6 +159,31 @@
       <div class="screen hidden" id="screen-settings">
         <h2>Beállítások</h2>
         <label class="slider" id="volume-field">Hangerő <b id="val-volume"></b><input type="range" id="sl-volume" min="0" max="100" step="5" /></label>
+        <div id="wheel-box">
+          <label class="wheel-on"><input type="checkbox" id="wheel-on" /> Kormánnyal és pedállal játszom</label>
+          <div class="wheel-details">
+            <span class="btn wheel-guide-open" id="wheel-guide-open" role="button">🎮 Kormány beállítása lépésről lépésre</span>
+            <span class="btn hidden" id="wheel-hid" role="button">🔌 Kormány csatlakoztatása (ha nem látja)</span>
+            <div id="wheel-status" class="note"></div>
+            <details class="wheel-advanced">
+              <summary>Haladó beállítások</summary>
+              <div id="wheel-axes"></div>
+              <label class="slider">Holtjáték (ekkora kitérés még nem számít) <b id="val-deadzone"></b><input type="range" id="sl-deadzone" min="0" max="30" step="1" /></label>
+              <label class="slider">A tank leggyorsabban fordul a kormány végállásának ennyi részénél <b id="val-steer"></b><input type="range" id="sl-steer" min="20" max="100" step="5" /></label>
+              <p class="note">Kormánnyal a torony a menetirányba néz; a „Torony balra / jobbra” gombokkal fordítható (a kettő együtt: vissza előre). Az egér megmozdítására újra az egér céloz. A tüzérségi csapás kormánnyal 55 méterrel előre, a torony irányába esik. A kormány gombjai a lenti táblázat „Kormánygomb” oszlopában is állíthatók.</p>
+            </details>
+            <details class="wheel-check" id="wheel-check">
+              <summary>🔧 Nem működik? Kormány-ellenőrzés (felnőtteknek)</summary>
+              <ol class="note" id="wheel-help"></ol>
+              <p class="note">Ezt látja most a böngésző (élőben – nyomj meg egy gombot, tekerd a kormányt, nyomd a pedált):</p>
+              <pre id="wheel-report"></pre>
+              <div class="buttons">
+                <span class="btn" id="wheel-report-send" role="button">📨 Elküldöm a játék gazdájának</span>
+                <span class="btn" id="wheel-report-copy" role="button">📋 Másolás</span>
+              </div>
+            </details>
+          </div>
+        </div>
         <p class="sub">Billentyűk – kattints egy mezőre, majd nyomd meg az új billentyűt (Esc: mégsem, Delete: törlés)</p>
         <div id="key-table"></div>
         <p class="note">Az egér mindig céloz; a bal gomb lő, a jobb gomb olajfoltot rak le.</p>

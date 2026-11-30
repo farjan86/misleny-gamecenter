@@ -1,5 +1,5 @@
-// A roncsok félretolása: az 5. szinttől a tank akadály nélkül átgázol a kilőtt tankok és a
-// kiégett járművek roncsain és félrelöki őket; a kisebb tank a szintjével arányos erővel, lassabban tolja.
+// A roncsok félretolása: már az 1. szintű tank is akadály nélkül átgázol a kilőtt tankok és a
+// kiégett járművek roncsain, és félrelöki őket az útjából.
 import { describe, expect, it } from 'vitest';
 import { SegmentGrid } from '../src/game/sim/collision';
 import { VEHICLES, VSTATE } from '../src/game/sim/vehicles';
@@ -38,9 +38,10 @@ function drive(level: number, time: number, place: (world: World) => void = () =
 }
 
 describe('roncsok félretolása', () => {
-  it('az 5. szinttől a tank lassulás nélkül átgázol a roncson, és félrelöki az útjából', () => {
-    const free = drive(5, 3).dist;
-    const { dist, world } = drive(5, 3, (w) => wreck(w, 115, 200, 20));
+  it('már az 1. szintű tank is lassulás nélkül átgázol a roncson, és félrelöki az útjából', () => {
+    expect(PUSH.freeLevel).toBe(1);
+    const free = drive(1, 3).dist;
+    const { dist, world } = drive(1, 3, (w) => wreck(w, 115, 200, 20));
     expect(dist).toBeGreaterThan(free - 0.5);
     const w = world.wrecks[0];
     const tank = world.tanks[0];
@@ -49,18 +50,13 @@ describe('roncsok félretolása', () => {
     expect(Math.hypot(tank.x - w.x, tank.y - w.y)).toBeGreaterThanOrEqual(tankRadius(tank) + wreckRadius(w) - 0.05);
   });
 
-  it('a kisebb tank is eltolja, de lassabban – a nehezebb roncsot még lassabban', () => {
+  it('a könnyű és a nehéz roncs sem lassítja a kis tankot', () => {
     const free = drive(1, 3).dist;
     const light = drive(1, 3, (w) => wreck(w, 108, 200, 1)).dist;
     const heavy = drive(1, 3, (w) => wreck(w, 108, 200, 20)).dist;
-    // továbbjut a roncson (nem akad el előtte), de lassul
-    expect(light).toBeGreaterThan(15);
-    expect(light).toBeLessThan(free - 0.3);
-    expect(heavy).toBeLessThan(light);
-    expect(heavy).toBeGreaterThan(5);
-    // a 4. szintű erősebben tol, mint az 1.
-    expect(pushShare(4, 4)).toBeGreaterThan(pushShare(1, 4));
-    expect(pushShare(PUSH.freeLevel, 100)).toBe(1);
+    expect(light).toBeGreaterThan(free - 0.5);
+    expect(heavy).toBeGreaterThan(free - 0.5);
+    expect(pushShare(1, 100)).toBe(1);
   });
 
   it('a kiégett járművet is félretolja; az összelapítás helyett (6. szinttől) is csak félrelöki', () => {
@@ -78,7 +74,7 @@ describe('roncsok félretolása', () => {
     }
   });
 
-  it('a busz roncsa nehezebb, mint az autóé: a kis tankot jobban lassítja', () => {
+  it('a kis tank a kiégett buszt is félretolja (nem áll meg előtte)', () => {
     const through = (kind: 'car' | 'bus'): number => {
       const world = new World(arena());
       const tank = world.addTank(100, 200, 0);
@@ -87,8 +83,9 @@ describe('roncsok félretolása', () => {
       run(world, { [tank.id]: { throttle: 1 } }, seconds(2));
       return tank.x;
     };
-    expect(through('bus')).toBeLessThan(through('car'));
     expect(VEHICLES.bus.length).toBeGreaterThan(VEHICLES.car.length);
+    expect(through('bus')).toBeGreaterThan(through('car') - 1);
+    expect(through('bus')).toBeGreaterThan(115);
   });
 
   it('a roncs nem tolható falba: a falnak szorult roncs megállítja a kis tankot', () => {
@@ -97,7 +94,6 @@ describe('roncsok félretolása', () => {
     const world = new World(arena(400, walls));
     const w = wreck(world, 112, 200, 10);
     const tank = world.addTank(100, 200, 0);
-    tank.level = 5;
     run(world, { [tank.id]: { throttle: 1 } }, seconds(3));
     expect(w.x).toBeLessThanOrEqual(120 - wreckRadius(w) + 0.05);
     expect(tank.x).toBeLessThan(120 - TANK.radius + 0.05);
@@ -105,7 +101,7 @@ describe('roncsok félretolása', () => {
   });
 
   it('a félretolt roncs a mögötte álló másikat is odébb löki', () => {
-    const { world } = drive(6, 3, (w) => {
+    const { world } = drive(1, 3, (w) => {
       wreck(w, 115, 200, 5);
       wreck(w, 118, 201.5, 5);
     });
@@ -117,7 +113,6 @@ describe('roncsok félretolása', () => {
     const world = new World(arena(), 1, { mirror: true });
     const w = wreck(world, 110, 200, 1);
     const tank = world.addTank(100, 200, 0);
-    tank.level = 5;
     const events = run(world, { [tank.id]: { throttle: 1 } }, seconds(2));
     expect(tank.x).toBeGreaterThan(115);
     expect(Math.abs(w.y - 200)).toBeGreaterThan(1);

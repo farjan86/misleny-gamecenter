@@ -524,6 +524,12 @@ export class Sfx {
     this.noise(0.2, 700, 120, 0.3);
   }
 
+  /** fegyverváltás: rövid fémes kattanás és egy kis csettintés */
+  weaponSwitch(): void {
+    this.noise(0.035, 3200, 1800, 0.22, { type: 'bandpass', q: 4 });
+    this.tone('square', 620, 900, 0.045, 0.07, 0.03);
+  }
+
   /** ágyú telepítése: csörlő kattogása, majd a talp lecsapódik */
   deploy(): void {
     for (let i = 0; i < 4; i++) this.tone('square', 300 + i * 40, 280 + i * 40, 0.03, 0.14, i * 0.05);

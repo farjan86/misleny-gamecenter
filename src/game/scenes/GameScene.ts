@@ -14,7 +14,8 @@ import { VehicleLayer } from '../entities/VehicleLayer';
 import { createTextures, TEX } from '../entities/textures';
 import { WeatherLayer } from '../entities/WeatherLayer';
 import { ChunkLayer } from '../maps/ChunkLayer';
-import type { GameMap } from '../maps/GameMap';
+import { OVEN, ovenPoint, type GameMap } from '../maps/GameMap';
+import { readPads, wheelActivityAt, wheelDrive, type WheelSettings } from '../input/wheel';
 import { RoadLabelLayer } from '../maps/RoadLabelLayer';
 import { RoadNav, type Route } from '../maps/roadNav';
 import type { ClientWorld } from '../net/ClientWorld';
@@ -22,7 +23,7 @@ import { BASE_PPM } from '../quality';
 import { ACTION_LABEL, ACTIONS, keysText, type Action, type KeyBindings } from '../settings';
 import { BARREL, CLOAK, FLAME, SMOKE, STRIKE, WORKSHOP, insideSmoke, smokeRadius } from '../sim/gadgets';
 import { GAME_MODE_NAME } from '../sim/match';
-import { OIL, PICKUP, TIMED_KINDS, type PickupKind } from '../sim/pickups';
+import { activeSlot, OIL, ownedSlots, PICKUP, stepWeapon, TIMED_KINDS, WEAPON_SLOTS, type PickupKind, type WeaponSlot } from '../sim/pickups';
 import { BOOSTER, LEVEL, SIM_DT, TANK, tankMaxHp, tankRadius, tankSize, tankTier, type KillCause, type ShotKind, type SimEvent, type TankInput, type TankState } from '../sim/world';
 import { Sfx } from '../systems/audio';
 import { isFullscreen, toggleFullscreen } from '../ui/fullscreen';
@@ -54,6 +55,14 @@ const ROOF_FIRE: Record<ShotKind, { size: number; life: number }> = {
 const WRECK_FIRE = { size: 2.4, life: 45 };
 /** A felrobbanó jármű robbanásának mérete és a roncs tüze. */
 const VEHICLE_BLAST = { car: 2.6, truck: 3.1, bus: 3.9 } as const;
+/** Ezek a műveletek alapból nincsenek billentyűn (egér, görgő helyettesíti): a súgóban csak beállítva látszanak. */
+const OPTIONAL_ACTIONS: readonly Action[] = ['turretLeft', 'turretRight', 'nextWeapon', 'prevWeapon'];
+
+/** A fegyver neve a kijelzőn. */
+const weaponName = (slot: WeaponSlot): string => (slot === 'basic' ? 'Alaplövedék' : PICKUP_STYLE[slot].label);
+
+/** Egér nélkül (kormánnyal) a tüzérségi csapás ilyen messze esik a torony irányában (m). */
+const STRIKE_AHEAD = 55;
 /** Ennél messzebbi események hangja nem hallatszik (m). */
 const HEARING = 140;
 const WEATHER_LABEL = { day: 'nappal', rain: 'eső', night: 'este' } as const;
@@ -63,6 +72,8 @@ export interface GameSceneData {
   ppm: number;
   world: ClientWorld;
   keys: KeyBindings;
+  /** a kormány és a pedálok beállítása */
+  wheel: WheelSettings;
   /** a hangerő 0 és 1 között */
   volume: number;
   /** a játékos a „Kilépés a meccsből” gombra kattintott */
@@ -243,6 +254,13 @@ export class GameScene extends Phaser.Scene {
   private canvasRectStale = true;
   private accumulator = 0;
   private pointerMoved = false;
+  /** az egér utolsó mozdulata a játéktéren (performance.now) */
+  private pointerMovedAt = -Infinity;
+  /** a torony billentyűinek / kormánygombjainak utolsó használata */
+  private turretKeysAt = -Infinity;
+  /** egér nélküli célzás: a torony ennyivel tér el a test irányától (radián) */
+  private turretOffset = 0;
+  private wheel!: WheelSettings;
   /** az olajfolt lerakását kérő leütés, amíg el nem megy a szervernek */
   private dropLatch = false;
   /** az ágyú telepítését kérő leütés, ugyanígy */
@@ -252,6 +270,13 @@ export class GameScene extends Phaser.Scene {
   private smokeLatch = false;
   private strikeLatch: { x: number; y: number } | null = null;
   private cloakLatch = false;
+  /** fegyverváltás kérése, amíg el nem megy a szervernek */
+  private weaponLatch: WeaponSlot | null = null;
+  /** az egérgörgő utolsó váltásának ideje (a görgő egy „kattanása” több eseményt is küldhet) */
+  private wheelAt = 0;
+  /** a fegyver-körmenü kivilágítása a következő frissítéskor */
+  private weaponFlash = false;
+  private lastWeaponKey = '';
   /** a saját szintlépés szövege: a kilövés üzenetéhez fűzve jelenik meg (a két esemény együtt érkezik) */
   private levelNote = '';
   /** az előző képkocka állapota a hangokhoz: gyorsított-e a tank, kevés volt-e az életereje, hány másodpercet mutatott az óra */
@@ -289,6 +314,7 @@ export class GameScene extends Phaser.Scene {
     this.spriteScale = data.ppm / BASE_PPM;
     this.world = data.world;
     this.bindings = data.keys;
+    this.wheel = data.wheel;
     this.sfx.setVolume(data.volume);
     this.onLeave = data.onLeave;
     this.startedAt = performance.now();
@@ -320,6 +346,12 @@ export class GameScene extends Phaser.Scene {
       });
     }
     this.fires = new FireLayer(this, this.ppm);
+    // a kerti kemencék mindig égnek: parázs a szájukban, füst a kéményükből
+    for (const o of this.map.data.landmarks?.ovens ?? []) {
+      const mouth = ovenPoint(o, OVEN.mouthU);
+      const chimney = ovenPoint(o, OVEN.chimneyU);
+      this.fires.addHearth(mouth.x, mouth.y, chimney.x, chimney.y);
+    }
     this.weather = new WeatherLayer(this, this.map, this.ppm, this.world.room.settings.weather);
     this.tracks = new TrackLayer(this, this.map, this.ppm, this.world.room.settings.weather);
     this.vehicles = new VehicleLayer(this, this.ppm, this.world.room.settings.weather, this.world.myId, (kind, px, py) => {
@@ -353,6 +385,13 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       const action = this.actionOf(ev.code);
+      // 1–5: a fegyver közvetlen választása (ha a számbillentyű nincs más műveletre beállítva)
+      const digit = /^(?:Digit|Numpad)([1-5])$/.exec(ev.code);
+      if (digit && !action && !ev.repeat && !ev.ctrlKey) {
+        ev.preventDefault();
+        this.chooseWeapon(WEAPON_SLOTS[Number(digit[1]) - 1], true);
+        return;
+      }
       // Ctrl-lal együtt csak a játék saját billentyűit kezeljük (a Ctrl maga is lehet az);
       // a többi a böngészőé marad (pl. Ctrl+F5: újratöltés)
       if (ev.ctrlKey && !action) return;
@@ -370,6 +409,8 @@ export class GameScene extends Phaser.Scene {
       else if (action === 'smoke') this.smokeLatch = true;
       else if (action === 'strike') this.aimStrike();
       else if (action === 'cloak') this.requestCloak();
+      else if (action === 'nextWeapon') this.cycleWeapon(1);
+      else if (action === 'prevWeapon') this.cycleWeapon(-1);
       else if (action === 'scores') this.hud.holdScores(true);
     }) as EventListener);
     this.listen(window, 'keyup', ((ev: KeyboardEvent) => {
@@ -384,8 +425,19 @@ export class GameScene extends Phaser.Scene {
     // üzenetírás kezdetekor a lenyomva tartott gombok elengednek, hogy a tank ne menjen tovább magától
     this.listen(window, RELEASE_KEYS, () => this.down.clear());
     this.input.on('pointerdown', () => this.sfx.unlock());
-    this.input.on('pointermove', () => {
+    // egérgörgő: fegyverváltás (le: következő, fel: előző); a menük és a nagy térkép fölött nem
+    this.input.on('wheel', (_p: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number) => {
+      if (this.hud.menuOpen || this.hud.mapOpen || dy === 0) return;
+      const now = performance.now();
+      if (now - this.wheelAt < 120) return;
+      this.wheelAt = now;
+      this.cycleWeapon(dy > 0 ? 1 : -1);
+    });
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      // csak a játéktér fölötti mozdulat számít (a menük, a tesztkormány fölötti nem)
+      if (pointer.event && pointer.event.target !== this.game.canvas) return;
       this.pointerMoved = true;
+      this.pointerMovedAt = performance.now();
     });
     this.input.mouse?.disableContextMenu();
 
@@ -441,14 +493,33 @@ export class GameScene extends Phaser.Scene {
     return false;
   }
 
+  /**
+   * Egér nélkül céloz-e (kormánnyal játszik, vagy a torony gombjait használta az egér utolsó
+   * mozdulata óta): ilyenkor a torony a test irányához képest áll, a gombok forgatják.
+   */
+  private aimWithoutMouse(): boolean {
+    const wheel = this.wheel.enabled ? wheelActivityAt() : -Infinity;
+    return Math.max(wheel, this.turretKeysAt) > this.pointerMovedAt;
+  }
+
   private readInput(): TankInput {
     const input = this.input_;
-    input.throttle = (this.held('forward') ? 1 : 0) - (this.held('back') ? 1 : 0);
-    input.turn = (this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0);
+    const drive = wheelDrive(readPads(), this.wheel);
+    const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
+    input.throttle = clamp1((this.held('forward') ? 1 : 0) - (this.held('back') ? 1 : 0) + drive.throttle);
+    input.turn = clamp1((this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0) + drive.turn);
     const pointer = this.input.activePointer;
     input.aim = null;
     const own = this.world.own;
-    if (this.pointerMoved && own) {
+    // a torony forgatása gombbal (mindkettő egyszerre: vissza előre)
+    const tl = this.held('turretLeft');
+    const tr = this.held('turretRight');
+    if (tl || tr) this.turretKeysAt = performance.now();
+    if (tl && tr) this.turretOffset = 0;
+    else if (tl || tr) this.turretOffset = Phaser.Math.Angle.Wrap(this.turretOffset + (tr ? 1 : -1) * TANK.turretRate * 0.35 * SIM_DT);
+    if (own && this.aimWithoutMouse()) {
+      input.aim = own.hullAngle + this.turretOffset;
+    } else if (this.pointerMoved && own) {
       pointer.updateWorldPoint(this.cameras.main);
       input.aim = Math.atan2(pointer.worldY - own.y * this.ppm, pointer.worldX - own.x * this.ppm);
     }
@@ -463,6 +534,7 @@ export class GameScene extends Phaser.Scene {
     input.smoke = this.smokeLatch;
     input.strike = this.strikeLatch;
     input.cloak = this.cloakLatch;
+    input.pick = this.weaponLatch;
     return input;
   }
 
@@ -500,6 +572,7 @@ export class GameScene extends Phaser.Scene {
       this.smokeLatch = false;
       this.strikeLatch = null;
       this.cloakLatch = false;
+      this.weaponLatch = null;
       this.accumulator -= SIM_DT;
     }
 
@@ -597,6 +670,7 @@ export class GameScene extends Phaser.Scene {
     if (own) this.tankViews.get(own.id)?.setOwnStatus(own.heat / BOOSTER.duration, own.overheated, -1);
 
     if (this.frame % 6 === 0) this.hud.setLoadout(this.loadoutOf(own));
+    this.updateWeaponRing(own);
     // a sarokban a verzió mellett a képkockaszám és a szerver válaszideje: ebből látszik, ha a gép vagy a hálózat lassú
     if (this.frame % 45 === 0) {
       const fps = Math.round(this.game.loop.actualFps);
@@ -698,8 +772,11 @@ export class GameScene extends Phaser.Scene {
       const key = action ? ` (${keysText(this.bindings, action)})` : '';
       items.push({ icon: this.iconUrl(kind), label: PICKUP_STYLE[kind].label + key, count });
     };
-    if (own.weapon === 'flame') add('flame', `${Math.ceil(own.fuel)} mp`);
-    else if (own.weapon) add(own.weapon);
+    // az aktív fegyver mindig látszik (a többi meglévő a fegyver-körmenüben)
+    const others = own.arsenal.length - (own.weapon ? 1 : 0);
+    const more = others > 0 ? ` · +${others} (görgő / 1–5)` : '';
+    const fuel = own.arsenal.includes('flame') ? `láng ${Math.ceil(own.fuel)} mp` : '';
+    items.push({ icon: own.weapon ? this.iconUrl(own.weapon) : '', label: `Fegyver: ${weaponName(activeSlot(own))}${more}`, count: fuel, weapon: true });
     if (own.tripleShots > 0) add('triple', `${own.tripleShots} lövés`);
     if (own.shield > 0) add('shield', `×${own.shield}`);
     if (own.oil > 0) add('oil', `×${own.oil}`);
@@ -723,8 +800,11 @@ export class GameScene extends Phaser.Scene {
     const own = this.world.own;
     const s = this.world.room.settings;
     const rows = (pairs: [string, string][]): string => `<table>${pairs.map(([k, v]) => `<tr><td class="key">${k}</td><td>${v}</td></tr>`).join('')}</table>`;
-    const controls: [string, string][] = ACTIONS.map((a) => [keysText(this.bindings, a), ACTION_LABEL[a]]);
-    controls.splice(4, 0, ['Egér', 'célzás – bal gomb: lövés, jobb gomb: olajfolt']);
+    // a torony gombjai csak akkor, ha be vannak állítva (különben az egér céloz)
+    const shown = ACTIONS.filter((a) => this.bindings[a].length > 0 || !OPTIONAL_ACTIONS.includes(a));
+    const controls: [string, string][] = shown.map((a) => [keysText(this.bindings, a), ACTION_LABEL[a]]);
+    controls.splice(4, 0, ['Egér', 'célzás – bal gomb: lövés, jobb gomb: olajfolt, görgő: fegyverváltás'], ['1–5', 'fegyver választása (1: alap, 2: nehéz, 3: rakéta, 4: lézer, 5: lángszóró)']);
+    if (this.wheel.enabled) controls.splice(4, 0, ['Kormány, pedálok', 'vezetés – gáz: előre, fék: tolatás; a torony a menetirányba néz']);
     const state: [string, string][] = [];
     if (own) {
       state.push(['Életerő', `${Math.ceil(own.hp)} / ${tankMaxHp(own)}`], ['Szint', this.levelText(own.level)], ['Kilövés / halál', `${own.kills} / ${own.deaths}`], ['Kilőtt bot', `${own.botsDown}`]);
@@ -1210,6 +1290,13 @@ export class GameScene extends Phaser.Scene {
       this.hud.toggleMap();
       return;
     }
+    if (this.aimWithoutMouse()) {
+      // kormánnyal nincs mivel kattintani a térképen: a csapás a torony irányába, előre esik
+      const x = own.x + Math.cos(own.turretAngle) * STRIKE_AHEAD;
+      const y = own.y + Math.sin(own.turretAngle) * STRIKE_AHEAD;
+      if (this.requestStrike(x, y)) this.hud.toast(`Tüzérségi csapás ${STRIKE_AHEAD} m-re a torony irányába`);
+      return;
+    }
     this.hud.toggleMap();
     this.strikeAim = true;
     this.hud.toast('Tüzérségi csapás: kattints a térképen oda, ahová kéred (M, X vagy Esc: mégsem)');
@@ -1226,6 +1313,42 @@ export class GameScene extends Phaser.Scene {
     this.strikeLatch = { x, y };
     this.sfx.radio();
     return true;
+  }
+
+  /** A következő / előző meglévő fegyverre vált (körbe). */
+  private cycleWeapon(dir: 1 | -1): void {
+    const own = this.world.own;
+    if (!own || !own.alive) return;
+    // ha az előző váltás még nem ment el, attól lép tovább
+    const from = this.weaponLatch ? { weapon: this.weaponLatch === 'basic' ? null : this.weaponLatch, arsenal: own.arsenal } : own;
+    this.chooseWeapon(stepWeapon(from, dir), false);
+  }
+
+  /** Fegyverválasztás; a számbillentyűnél szól, ha nincs ilyen fegyver. */
+  private chooseWeapon(slot: WeaponSlot, direct: boolean): void {
+    const own = this.world.own;
+    if (!own || !own.alive) return;
+    if (!ownedSlots(own).includes(slot)) {
+      if (direct) this.hud.toast(`Nincs ${slot === 'basic' ? 'ilyen' : PICKUP_STYLE[slot].label.toLowerCase()} fegyvered – a pályán veheted fel`);
+      return;
+    }
+    this.weaponFlash = true;
+    if (slot === (this.weaponLatch ?? activeSlot(own))) return;
+    this.weaponLatch = slot;
+    this.sfx.weaponSwitch();
+  }
+
+  /** A fegyver-körmenü frissítése (csak változáskor vagy váltáskor). */
+  private updateWeaponRing(own: TankState | undefined): void {
+    const owned = own && own.alive ? ownedSlots(own) : ['basic' as const];
+    const active = this.weaponLatch ?? (own ? activeSlot(own) : 'basic');
+    const key = owned.join(',') + '|' + active;
+    // új fegyver került a tankhoz vagy változott az aktív: kivilágosodik
+    if (key !== this.lastWeaponKey && this.lastWeaponKey !== '' && owned.length > 1) this.weaponFlash = true;
+    this.lastWeaponKey = key;
+    const slots = owned.map((slot) => ({ slot, icon: slot === 'basic' ? '' : this.iconUrl(slot), key: String(WEAPON_SLOTS.indexOf(slot) + 1) }));
+    this.hud.setWeapons(slots, active, weaponName(active), this.weaponFlash);
+    this.weaponFlash = false;
   }
 
   /** Álcázás kérése; ha még nem használható, megmondja, mennyi idő múlva lesz az. */

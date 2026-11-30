@@ -6,13 +6,17 @@ import type { GameMap } from '../maps/GameMap';
 import { renderMap } from '../maps/raster';
 import type { NetClient, NetStatus } from '../net/NetClient';
 import { CHAT, cleanCode, ROOM_CODE, type OnlinePlayer, type RoomInfo, type ServerMessage, type Standing } from '../net/protocol';
-import { ACTION_LABEL, ACTIONS, DEFAULT_VOLUME, defaultKeys, FIXED_KEYS, keyName, saveSettings, type Settings } from '../settings';
+import { AxisLearner, DEFAULT_WHEEL, isWheelCode, readPads, rawAxis, axisPosition, type AxisCal } from '../input/wheel';
+import { ACTION_LABEL, ACTIONS, DEFAULT_VOLUME, defaultKeys, defaultWheelKeys, FIXED_KEYS, keyName, playKeys, saveSettings, type Settings } from '../settings';
 import { Sfx } from '../systems/audio';
 import { areaOfCells, GAME_MODE_HINT, GAME_MODE_NAME, GAME_MODES, gridSize, MATCH, matchPlan, sanitizeSettings, SCORE, WEATHERS, type GameMode, type MatchSettings, DEMO, demoPlayers, applyTempo, TEMPO, TEMPO_HINTS, TEMPO_NAMES, tempoKm2 } from '../sim/match';
 import { pickArea } from './areaPick';
 import { HULL_SIZE, LOOK_TIER_NAMES, TANK_LOOK_HINT, TANK_LOOK_NAMES, tankSprites, TURRET_PIVOT } from '../entities/tankTextures';
 import { LEVEL, BOT_TOUGHNESS, BOT_TOUGHNESS_LEVELS, DAMAGE, TANK } from '../sim/world';
 import { buildGuide, buildHowTo } from './Guide';
+import { WheelGuide } from './WheelGuide';
+import { sendWheelReport, wheelAdvice, wheelReport } from '../input/wheelCheck';
+import { connectHidWheel, hidSupported } from '../input/hidWheel';
 import { guardLeave } from './leaveGuard';
 import { MenuArt } from './MenuArt';
 
@@ -31,6 +35,17 @@ const RETURN_KEY = 'tank-misleny.return';
 const REJOIN_KEY = 'tank-misleny.rejoin';
 /** nyitva van-e a főképernyőn a játékmenet leírása */
 const HOWTO_KEY = 'tank-misleny.howto';
+
+type WheelAxisName = 'steer' | 'gas' | 'brake';
+const WHEEL_AXES: readonly WheelAxisName[] = ['steer', 'gas', 'brake'];
+const WHEEL_AXIS_LABEL: Record<WheelAxisName, string> = { steer: 'Kormány', gas: 'Gázpedál', brake: 'Fékpedál (tolatás)' };
+const WHEEL_LEARN_HINT: Record<WheelAxisName, string> = {
+  steer: 'Fordítsd teljesen jobbra, majd vissza középre',
+  gas: 'Nyomd le teljesen, majd engedd fel',
+  brake: 'Nyomd le teljesen, majd engedd fel',
+};
+/** A kormánnyal és a pedálokkal vezetett műveletek: ezekhez nem kell kormánygomb. */
+const WHEEL_DRIVEN: Partial<Record<(typeof ACTIONS)[number], string>> = { forward: 'gázpedál', back: 'fékpedál', left: 'kormány', right: 'kormány' };
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -57,7 +72,14 @@ export class Menu {
   private errorTimer = 0;
   private retryTimer = 0;
   /** a billentyűre váró mező (művelet és hely), ha éppen átállítás folyik */
+  /** a beállítandó billentyű: slot 0 és 1 a billentyűk, 2 a kormánygomb */
   private listening: { action: (typeof ACTIONS)[number]; slot: number } | null = null;
+  /** a kormány-ellenőrzés jelentésének utolsó frissítése */
+  private reportShownAt = 0;
+  /** a folyamatban lévő tengely-betanítás (kormány, gáz, fék) */
+  private learning: { which: WheelAxisName; learner: AxisLearner; until: number } | null = null;
+  /** a gyerekbarát kormány-varázsló */
+  private wheelGuide: WheelGuide | null = null;
   // az új játék kijelölt cellái
   private readonly grid: { cols: number; rows: number };
   private sel = { c0: 0, r0: 0, c1: 1, r1: 1 };
@@ -140,7 +162,10 @@ export class Menu {
     this.root.classList.toggle('overlay', screen === 'results');
     for (const name of SCREENS) el(`screen-${name}`).classList.toggle('hidden', name !== screen);
     if (screen === 'create') this.openCreate();
-    if (screen === 'settings') this.renderKeys();
+    if (screen === 'settings') {
+      this.renderKeys();
+      this.renderWheel();
+    }
     this.art.setActive(screen === 'main');
     this.placeChat();
   }
@@ -291,7 +316,7 @@ export class Menu {
     });
     // az útmutató megnyitáskor épül fel: a tárgyaknál a most beállított billentyűk állnak
     el('main-guide').onclick = () => {
-      buildGuide(el('guide-body'), this.settings.keys);
+      buildGuide(el('guide-body'), playKeys(this.settings));
       this.show('guide');
       el('guide-body').scrollTop = 0;
     };
@@ -393,8 +418,10 @@ export class Menu {
   private bindSettings(): void {
     el('settings-back').onclick = () => {
       this.listening = null;
+      this.learning = null;
       this.show('main');
     };
+    this.bindWheel();
     // hangerő: a csúszka elengedésekor egy próbahang szól az új hangerőn
     const volume = el<HTMLInputElement>('sl-volume');
     const preview = new Sfx();
@@ -415,10 +442,14 @@ export class Menu {
     });
     el('settings-reset').onclick = () => {
       this.settings.keys = defaultKeys();
+      this.settings.wheelKeys = defaultWheelKeys();
+      // a kormány betanítása és a be/ki kapcsoló megmarad, csak a finomhangolás áll vissza
+      this.settings.wheel = { ...this.settings.wheel, deadzone: DEFAULT_WHEEL.deadzone, steerRange: DEFAULT_WHEEL.steerRange };
       this.settings.volume = DEFAULT_VOLUME;
       this.save();
       showVolume();
       this.renderKeys();
+      this.renderWheel();
     };
     window.addEventListener(
       'keydown',
@@ -427,6 +458,12 @@ export class Menu {
         if (!target || this.screen !== 'settings') return;
         ev.preventDefault();
         ev.stopPropagation();
+        if (target.slot === 2) {
+          this.listenWheelButton(target.action, ev.code);
+          return;
+        }
+        // a billentyűk oszlopába kormánygomb nem kerülhet (arra a harmadik oszlop való)
+        if (isWheelCode(ev.code)) return;
         const keys = this.settings.keys;
         // a rögzített billentyű (M: térkép) más művelethez sem adható
         if (Object.values(FIXED_KEYS).some((codes) => codes?.includes(ev.code))) {
@@ -454,6 +491,14 @@ export class Menu {
   private renderKeys(): void {
     const table = el('key-table');
     table.replaceChildren();
+    const withWheel = this.settings.wheel.enabled;
+    table.classList.toggle('with-wheel', withWheel);
+    for (const head of withWheel ? ['', 'Billentyű', '', 'Kormánygomb'] : ['', 'Billentyű', '']) {
+      const cell = document.createElement('div');
+      cell.className = 'key-head';
+      cell.textContent = head;
+      table.appendChild(cell);
+    }
     for (const action of ACTIONS) {
       const label = document.createElement('div');
       label.textContent = ACTION_LABEL[action];
@@ -466,6 +511,7 @@ export class Menu {
         cap.title = 'Rögzített billentyű, nem állítható át';
         cap.textContent = `${fixed.map(keyName).join(' / ')} (rögzített)`;
         table.appendChild(cap);
+        if (withWheel) table.appendChild(this.wheelCap(action));
         continue;
       }
       for (let slot = 0; slot < 2; slot++) {
@@ -480,6 +526,227 @@ export class Menu {
         };
         table.appendChild(cap);
       }
+      if (withWheel) table.appendChild(this.wheelCap(action));
+    }
+  }
+
+  // --- beállítások: kormány és pedál ----------------------------------------------
+
+  /** A művelet kormánygombjának mezője (a kormánnyal vezetett műveleteknél csak jelzés). */
+  private wheelCap(action: (typeof ACTIONS)[number]): HTMLElement {
+    const cap = document.createElement('div');
+    const axis = WHEEL_DRIVEN[action];
+    if (axis) {
+      cap.className = 'keycap fixed';
+      cap.style.gridColumn = 'auto';
+      cap.textContent = axis;
+      cap.title = 'A kormány és a pedálok vezetik (lent állítható be)';
+      return cap;
+    }
+    const listening = this.listening?.action === action && this.listening.slot === 2;
+    cap.className = listening ? 'keycap wheel listening' : 'keycap wheel';
+    const code = this.settings.wheelKeys[action];
+    cap.textContent = listening ? 'nyomd meg a kormányon…' : code ? keyName(code) : '–';
+    cap.title = 'Kattints, majd nyomd meg a kormány gombját (Esc: mégsem, Delete: törlés)';
+    cap.onclick = () => {
+      this.listening = { action, slot: 2 };
+      this.renderKeys();
+    };
+    return cap;
+  }
+
+  /** Kormánygomb beállítása (Delete / Backspace: törlés, Esc: mégsem; a billentyűk nem számítanak). */
+  private listenWheelButton(action: (typeof ACTIONS)[number], code: string): void {
+    const keys = this.settings.wheelKeys;
+    if (code === 'Delete' || code === 'Backspace') keys[action] = '';
+    else if (isWheelCode(code)) {
+      // egy gomb csak egy művelethez tartozhat
+      for (const other of ACTIONS) if (keys[other] === code) keys[other] = '';
+      keys[action] = code;
+    } else if (code !== 'Escape') return;
+    this.listening = null;
+    this.save();
+    this.renderKeys();
+  }
+
+  private bindWheel(): void {
+    const on = el<HTMLInputElement>('wheel-on');
+    on.addEventListener('change', () => {
+      this.settings.wheel = { ...this.settings.wheel, enabled: on.checked };
+      if (!on.checked) {
+        this.learning = null;
+        if (this.listening?.slot === 2) this.listening = null;
+      }
+      this.save();
+      this.renderWheel();
+      this.renderKeys();
+      // először bekapcsolva (még nincs betanítva a pedál): rögtön jön a varázsló
+      if (on.checked && !this.settings.wheel.gas) this.openWheelGuide();
+    });
+    el('wheel-guide-open').onclick = () => this.openWheelGuide();
+    // Chrome / Edge: az Xbox 360-as kormányt csak USB-ről (WebHID) látja – egyszer ki kell választani
+    el('wheel-hid').classList.toggle('hidden', !hidSupported());
+    el('wheel-hid').onclick = () => {
+      void connectHidWheel().then((name) => {
+        if (name) this.error(`Megvan: ${name} 👍`);
+        this.reportWheel(name ? 'beállítások: USB-n csatlakoztatva' : 'beállítások: USB-s csatlakoztatás nem sikerült', true);
+      });
+    };
+    // kormány-ellenőrzés: tanácsok a felnőttnek, élő jelentés, küldés a játék gazdájának, másolás
+    el('wheel-help').replaceChildren(
+      ...wheelAdvice(navigator.userAgent).map((tip) => {
+        const li = document.createElement('li');
+        li.textContent = tip;
+        return li;
+      }),
+    );
+    el('wheel-report-send').onclick = () => {
+      if (this.net.status !== 'online') {
+        this.error('Nincs kapcsolat a játék szerverével – a „Másolás” gombbal másold ki, és küldd el üzenetben.');
+        return;
+      }
+      if (this.reportWheel('a játékos elküldte a beállításokból', true)) this.error('Elküldtem, köszönöm! 👍');
+      else this.error('Már sok jelentés ment el – töltsd újra az oldalt, ha újat küldenél.');
+    };
+    el('wheel-report-copy').onclick = () => {
+      const text = wheelReport(this.settings.wheel, 'másolat');
+      navigator.clipboard?.writeText(text).then(
+        () => this.error('Kimásoltam – most beillesztheted egy üzenetbe (Ctrl+V).'),
+        () => this.error('Nem sikerült a másolás – jelöld ki a szöveget egérrel, és Ctrl+C.'),
+      );
+    };
+    const dead = el<HTMLInputElement>('sl-deadzone');
+    dead.addEventListener('input', () => {
+      this.settings.wheel = { ...this.settings.wheel, deadzone: Number(dead.value) / 100 };
+      this.renderWheel();
+    });
+    dead.addEventListener('change', () => this.save());
+    const steer = el<HTMLInputElement>('sl-steer');
+    steer.addEventListener('input', () => {
+      this.settings.wheel = { ...this.settings.wheel, steerRange: Number(steer.value) / 100 };
+      this.renderWheel();
+    });
+    steer.addEventListener('change', () => this.save());
+    // élő kijelzés, amíg a beállítások látszanak
+    const tick = (): void => {
+      if (this.screen === 'settings') this.updateWheel();
+      window.requestAnimationFrame(tick);
+    };
+    window.requestAnimationFrame(tick);
+  }
+
+  private openWheelGuide(): void {
+    this.listening = null;
+    this.learning = null;
+    this.wheelGuide ??= new WheelGuide(
+      () => this.settings,
+      (settings) => {
+        this.settings = settings;
+        this.save();
+        this.renderKeys();
+        this.renderWheel();
+      },
+      (reason) => this.reportWheel(reason),
+    );
+    this.wheelGuide.show();
+  }
+
+  /** A kormány-ellenőrzés jelentése a szerverre (logs/kormany.txt): ugyanarról a helyzetről csak egyszer. */
+  private reportWheel(reason: string, force = false): boolean {
+    return sendWheelReport((text) => this.net.send({ t: 'wheelReport', text }), this.settings.wheel, reason, force);
+  }
+
+  /** A kormány-rész felépítése (a tengelyek sorai a betanító gombokkal). */
+  private renderWheel(): void {
+    const wheel = this.settings.wheel;
+    el<HTMLInputElement>('wheel-on').checked = wheel.enabled;
+    el('wheel-box').classList.toggle('off', !wheel.enabled);
+    el<HTMLInputElement>('sl-deadzone').value = String(Math.round(wheel.deadzone * 100));
+    el('val-deadzone').textContent = `${Math.round(wheel.deadzone * 100)}%`;
+    el<HTMLInputElement>('sl-steer').value = String(Math.round(wheel.steerRange * 100));
+    el('val-steer').textContent = `${Math.round(wheel.steerRange * 100)}%`;
+    const box = el('wheel-axes');
+    box.replaceChildren();
+    for (const which of WHEEL_AXES) {
+      const label = document.createElement('div');
+      label.textContent = WHEEL_AXIS_LABEL[which];
+      const bar = document.createElement('div');
+      bar.className = which === 'steer' ? 'wheel-bar center' : 'wheel-bar';
+      bar.id = `wheel-bar-${which}`;
+      bar.appendChild(document.createElement('i'));
+      const info = document.createElement('div');
+      info.className = 'wheel-info';
+      info.id = `wheel-info-${which}`;
+      const learn = document.createElement('span');
+      learn.className = 'btn wheel-learn';
+      learn.id = `wheel-learn-${which}`;
+      learn.setAttribute('role', 'button');
+      learn.textContent = 'Betanítás';
+      learn.onclick = () => {
+        this.learning = this.learning?.which === which ? null : { which, learner: new AxisLearner(which === 'steer', which === 'steer' || !this.settings.wheel.steer ? [] : [this.settings.wheel.steer]), until: performance.now() + 20000 };
+        this.updateWheel();
+      };
+      box.append(label, bar, info, learn);
+    }
+    this.updateWheel();
+  }
+
+  /** Élő kijelzés: az eszközök, a tengelyek állása, és a betanítás menete. */
+  private updateWheel(): void {
+    const pads = readPads();
+    const wheel = this.settings.wheel;
+    const status = el('wheel-status');
+    const text = pads.length
+      ? `Csatlakoztatva: ${pads.map((p) => p.id.replace(/\s*\(.*?Vendor.*?\)/i, '')).join(', ')}`
+      : hidSupported()
+        ? 'Nem látok kormányt. Dugd be, majd nyomd meg valamelyik gombját. Ha így sem látszik (pl. Xbox 360-as kormány), kattints a „🔌 Kormány csatlakoztatása” gombra.'
+        : 'Nem látok kormányt. Dugd be, majd nyomd meg valamelyik gombját vagy fordítsd el (a böngésző csak ezután mutatja meg).';
+    if (status.textContent !== text) status.textContent = text;
+    const now = performance.now();
+    // az első megjelent eszköz: a jelentés megy a szerverre (milyen néven, milyen kiosztással látszik)
+    if (pads.length && wheel.enabled) this.reportWheel('beállítások: látszik egy eszköz');
+    // a nyitott ellenőrzés élő jelentése (kb. 4-szer másodpercenként)
+    if ((el('wheel-check') as HTMLDetailsElement).open && now - this.reportShownAt > 250) {
+      this.reportShownAt = now;
+      const pre = el('wheel-report');
+      const report = wheelReport(wheel);
+      if (pre.textContent !== report) pre.textContent = report;
+    }
+    if (this.learning) {
+      const result = this.learning.learner.feed(pads, now);
+      if (result) {
+        this.settings.wheel = { ...wheel, [this.learning.which]: result };
+        this.learning = null;
+        this.save();
+      } else if (now > this.learning.until) {
+        this.learning = null;
+        this.error('A betanítás nem sikerült: nem mozdult elég sokat egyik tengely sem.');
+      }
+    }
+    for (const which of WHEEL_AXES) {
+      const cal: AxisCal | null = this.settings.wheel[which];
+      const bar = document.getElementById(`wheel-bar-${which}`)?.firstElementChild as HTMLElement | null;
+      const info = document.getElementById(`wheel-info-${which}`);
+      const learn = document.getElementById(`wheel-learn-${which}`);
+      if (!bar || !info || !learn) continue;
+      const learning = this.learning?.which === which;
+      learn.classList.toggle('active', learning);
+      learn.textContent = learning ? 'Mégsem' : 'Betanítás';
+      const raw = cal ? rawAxis(pads, cal) : null;
+      const pos = raw === null || !cal ? 0 : Math.max(-1, Math.min(1, axisPosition(raw, cal)));
+      if (which === 'steer') {
+        bar.style.left = `${50 + Math.min(0, pos) * 50}%`;
+        bar.style.width = `${Math.abs(pos) * 50}%`;
+      } else {
+        bar.style.left = '0';
+        bar.style.width = `${Math.max(0, pos) * 100}%`;
+      }
+      const infoText = learning
+        ? WHEEL_LEARN_HINT[which]
+        : cal
+          ? `${cal.axis}. tengely${raw === null ? ' (nincs jel)' : ''}`
+          : 'nincs betanítva';
+      if (info.textContent !== infoText) info.textContent = infoText;
     }
   }
 

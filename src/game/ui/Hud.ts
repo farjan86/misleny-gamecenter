@@ -106,6 +106,17 @@ export interface LoadoutItem {
   label: string;
   /** a hátralévő mennyiség kiírva (pl. „18 lövés”, „9 mp”, „×2”), vagy üres */
   count: string;
+  /** az aktív fegyver (kiemelt keret) */
+  weapon?: boolean;
+}
+
+/** A fegyver-körmenü egy helye. */
+export interface WeaponRingSlot {
+  slot: string;
+  /** ikon (adat-URL); üres: az alaplövedék */
+  icon: string;
+  /** a számbillentyűje (1–5) */
+  key: string;
 }
 
 /** A képkockánként átadott állapot; a hívó ugyanazt az objektumot használhatja újra. */
@@ -200,6 +211,9 @@ export class Hud {
   private scoresHeld = false;
   private infoKey = '';
   private readonly loadout = el<HTMLDivElement>('hud-loadout');
+  private readonly weaponRing = el<HTMLDivElement>('hud-weapons');
+  private weaponKey = '';
+  private weaponTimer = 0;
   private loadoutKey = '';
   private toastTimer = 0;
 
@@ -407,6 +421,43 @@ export class Hud {
    * Ami éppen a tanknál van (fegyver, képességek, aktív tárgyak): ikon, név és
    * – ha van – a hátralévő mennyiség. Csak változáskor írja a DOM-ot.
    */
+  /**
+   * A fegyver-körmenü: a meglévő fegyverek körben (az aktív kiemelve, közepén a neve). Csak
+   * akkor látszik, ha az alaplövedéken kívül is van fegyver; váltáskor (flash) kivilágosodik.
+   */
+  setWeapons(slots: readonly WeaponRingSlot[], active: string, name: string, flash: boolean): void {
+    const ring = this.weaponRing;
+    const key = slots.map((s) => s.slot).join(',') + '|' + active;
+    if (key !== this.weaponKey) {
+      this.weaponKey = key;
+      ring.classList.toggle('hidden', slots.length < 2);
+      ring.querySelectorAll('.wr-slot').forEach((n) => n.remove());
+      slots.forEach((s, i) => {
+        const a = -Math.PI / 2 + (i / slots.length) * Math.PI * 2;
+        const box = document.createElement('div');
+        box.className = s.slot === active ? 'wr-slot on' : 'wr-slot';
+        box.style.left = `${50 + Math.cos(a) * 37}%`;
+        box.style.top = `${50 + Math.sin(a) * 37}%`;
+        if (s.icon) {
+          const img = document.createElement('img');
+          img.src = s.icon;
+          img.alt = '';
+          box.appendChild(img);
+        } else box.textContent = '●';
+        const num = document.createElement('i');
+        num.textContent = s.key;
+        box.appendChild(num);
+        ring.appendChild(box);
+      });
+      (ring.firstElementChild as HTMLElement).textContent = name;
+    }
+    if (flash) {
+      ring.classList.add('lit');
+      window.clearTimeout(this.weaponTimer);
+      this.weaponTimer = window.setTimeout(() => ring.classList.remove('lit'), 1500);
+    }
+  }
+
   setLoadout(items: readonly LoadoutItem[]): void {
     const key = items.map((i) => `${i.label}|${i.count}`).join(';');
     if (key === this.loadoutKey) return;
@@ -414,7 +465,7 @@ export class Hud {
     this.loadout.replaceChildren(
       ...items.map((item) => {
         const box = document.createElement('div');
-        box.className = item.icon ? 'loadout-item' : 'loadout-item level';
+        box.className = (item.icon ? 'loadout-item' : 'loadout-item level') + (item.weapon ? ' weapon' : '');
         if (item.icon) {
           const icon = document.createElement('img');
           icon.src = item.icon;

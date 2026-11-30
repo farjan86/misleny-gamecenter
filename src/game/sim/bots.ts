@@ -14,7 +14,8 @@
 // A civil járműveket kikerülik; az ellenséges telepített ágyúkat megtámadják.
 
 import { TURRET, VEHICLES, VSTATE } from './vehicles';
-import { CLOAK } from './gadgets';
+import { CLOAK, FLAME } from './gadgets';
+import { type WeaponSlot } from './pickups';
 import { angleDiff, BOT_PERKS_SKILL, PUSH, TANK, WRECK, type RoadGuide, type TankInput, type TankState, type World } from './world';
 
 export const BOT = {
@@ -108,6 +109,19 @@ type Mode = 'patrol' | 'attack' | 'chase';
 
 const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
 
+/** A botok fegyverválasztása: a meglévők közül az első a távolsághoz illő sorrendben. */
+const BOT_NEAR: readonly WeaponSlot[] = ['flame', 'heavy', 'rocket', 'laser', 'basic'];
+const BOT_FAR: readonly WeaponSlot[] = ['laser', 'rocket', 'heavy', 'basic'];
+
+export function botWeapon(tank: TankState, dist: number): WeaponSlot {
+  const near = dist < FLAME.range * 0.8;
+  for (const slot of near ? BOT_NEAR : BOT_FAR) {
+    if (slot === 'flame' && tank.fuel <= 0) continue;
+    if (slot === 'basic' || tank.arsenal.includes(slot)) return slot;
+  }
+  return 'basic';
+}
+
 export class BotBrain {
   private mode: Mode = 'patrol';
   private readonly input: TankInput = { throttle: 0, turn: 0, aim: null, fire: false, drop: false, boost: false };
@@ -173,6 +187,7 @@ export class BotBrain {
     input.turn = 0;
     input.fire = false;
     input.aim = null;
+    input.pick = null;
     this.wants = false;
     if (!tank || !tank.alive) {
       this.mode = 'patrol';
@@ -330,11 +345,18 @@ export class BotBrain {
     this.aimOffset = Math.max(-this.tune.aimError, Math.min(this.tune.aimError, this.aimOffset));
     input.aim = bearing + this.aimOffset;
 
+    // fegyverválasztás a távolság szerint: közelre a lángszóró, messzire a lézer, a rakéta
+    const pick = botWeapon(tank, dist);
+    if (pick !== (tank.weapon ?? 'basic')) input.pick = pick;
+
     this.reaction = Math.max(0, this.reaction - dt);
     const aligned = Math.abs(angleDiff(input.aim, tank.turretAngle) ) < 0.07;
     // a képernyőn kívülről nem lő (a játékos nem látná, honnan jön a lövés)
     const onScreen = Math.abs(dx) <= BOT.fireBox.x && Math.abs(dy) <= BOT.fireBox.y;
-    if (this.reaction === 0 && this.fireWait === 0 && aligned && onScreen) {
+    if (tank.weapon === 'flame') {
+      // a lángszórót folyamatosan nyomja, amíg a cél a láng hosszán belül van
+      input.fire = this.reaction === 0 && aligned && dist < FLAME.range;
+    } else if (this.reaction === 0 && this.fireWait === 0 && aligned && onScreen) {
       input.fire = true;
       this.fireWait = this.tune.fireInterval;
     }
@@ -434,7 +456,7 @@ export class BotBrain {
     // roncs az úton: ha előttünk van, arra az oldalra térünk ki, amerre távolabb esik
     const cos = Math.cos(h);
     const sin = Math.sin(h);
-    // (az 5. szinttől a roncsokat nem kerüli ki: átgázol rajtuk és félrelöki őket)
+    // (a roncsokat nem kerüli ki: átgázol rajtuk és félrelöki őket – PUSH.freeLevel, most már az 1. szinttől)
     const plow = tank.level >= PUSH.freeLevel;
     for (const w of plow ? [] : this.world.wrecks) {
       const dx = w.x - tank.x;

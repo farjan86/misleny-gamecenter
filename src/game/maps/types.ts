@@ -173,6 +173,11 @@ export interface Landmarks {
   cars: { x: number; y: number; angle: number; color: string }[];
   /** kézzel felvett fák (a decor.trees listában is szerepelnek) */
   trees: { x: number; y: number; r: number; kind: number }[];
+  /**
+   * Kerti, fatüzelésű kemencék (a pálya készítőjének kérésére, a vázlatrajzon X-szel jelölt
+   * helyeken): téglatalapzat, meszelt kupola; a szájuk az `angle` irányába néz. Mindig égnek, füstölnek.
+   */
+  ovens?: { x: number; y: number; angle: number }[];
 }
 
 export interface MapData {

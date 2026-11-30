@@ -89,6 +89,29 @@ const OFF_ROAD_FACTOR = 0.72;
 /** A parkoló autók mérete méterben. */
 export const CAR_SIZE = { length: 4.4, width: 1.9 };
 
+/**
+ * A kerti kemence méretei (méter, a kemence saját irányában: u a szája felé, v oldalra).
+ * A talapzat az akadály; a kupola a talapzat hátsó részén áll, a szája előre néz, a kémény
+ * a száj fölött van.
+ */
+export const OVEN = {
+  halfL: 2.1,
+  halfW: 1.85,
+  /** a kupola középpontja és sugara */
+  domeU: -0.3,
+  domeR: 1.6,
+  /** a száj (a parázzsal) és a kémény helye */
+  mouthU: 1.35,
+  chimneyU: 0.55,
+};
+
+/** A kemence egy pontja a világban (u: előre, a szája felé; v: oldalra). */
+export function ovenPoint(o: { x: number; y: number; angle: number }, u: number, v = 0): { x: number; y: number } {
+  const cos = Math.cos(o.angle);
+  const sin = Math.sin(o.angle);
+  return { x: o.x + u * cos - v * sin, y: o.y + u * sin + v * cos };
+}
+
 /** Elforgatott téglalap sarkai lapított pontlistaként. */
 export function rotatedRect(x: number, y: number, angle: number, halfLength: number, halfWidth: number): number[] {
   const cos = Math.cos(angle);
@@ -166,6 +189,31 @@ export class SpatialIndex {
     }
     return out.sort((a, b) => a - b);
   }
+}
+
+/**
+ * A vonalláncon a végétől (fromEnd) vagy az elejétől `dist` méterre lévő pont, és ott a
+ * haladási irány a vég felé (egységvektor). Ha a vonal rövidebb, null.
+ */
+export function alongFromEnd(p: ArrayLike<number>, fromEnd: boolean, dist: number): { x: number; y: number; dx: number; dy: number } | null {
+  const n = p.length / 2;
+  const pt = (k: number): [number, number] => {
+    const i = fromEnd ? n - 1 - k : k;
+    return [p[i * 2], p[i * 2 + 1]];
+  };
+  let left = dist;
+  for (let k = 0; k + 1 < n; k++) {
+    const [ax, ay] = pt(k);
+    const [bx, by] = pt(k + 1);
+    const len = Math.hypot(ax - bx, ay - by);
+    if (len < 1e-6) continue;
+    // a vég felé mutató irány ezen a szakaszon
+    const dx = (ax - bx) / len;
+    const dy = (ay - by) / len;
+    if (left <= len) return { x: ax - dx * left, y: ay - dy * left, dx, dy };
+    left -= len;
+  }
+  return null;
 }
 
 export class GameMap implements Terrain {
@@ -308,10 +356,7 @@ export class GameMap implements Terrain {
         const ey = end ? p[n - 1] : p[1];
         const bx = end ? p[n - 4] : p[2];
         const by = end ? p[n - 3] : p[3];
-        const len = Math.hypot(ex - bx, ey - by);
-        if (len < 4) continue;
-        const dx = (ex - bx) / len;
-        const dy = (ey - by) / len;
+        if (Math.hypot(ex - bx, ey - by) < 4) continue;
         for (const j of this.roadIndex.query(ex - 4, ey - 4, ex + 4, ey + 4)) {
           const other = data.roads[j];
           if (j === i || !MAIN_ROADS.has(other.kind)) continue;
@@ -319,8 +364,18 @@ export class GameMap implements Terrain {
           if (hit.dist > 3) continue;
           const back = other.width / 2 + street.shoulder + 0.9;
           const half = road.width / 4;
+          // az utca vonalán ennyivel a vége előtt (ha közben kanyarodik, a kanyart követve)
+          const at = alongFromEnd(p, end === 1, back);
+          if (!at) break;
           // a haladási irány jobb oldala (a képernyőn y lefelé nő)
-          this.stopLines.push(ex - dx * back - dy * half, ey - dy * back + dx * half, Math.atan2(dy, dx), half - 0.3);
+          const sx = at.x - at.dy * half;
+          const sy = at.y + at.dx * half;
+          // ahol egy másik utca is épp itt torkollik be (a vonal a tengelyére esne), ott nincs stopvonal
+          const crossed = this.roadIndex.query(sx - 2, sy - 2, sx + 2, sy + 2).some((k) => {
+            if (k === i || k === j || !DRIVABLE.has(data.roads[k].kind)) return false;
+            return nearestOnPolyline(sx, sy, data.roads[k].pts).dist < 1.5;
+          });
+          if (!crossed) this.stopLines.push(sx, sy, Math.atan2(at.dy, at.dx), half - 0.3);
           break;
         }
       }
@@ -332,6 +387,8 @@ export class GameMap implements Terrain {
       for (const b of lm.buildings) this.landmarkBuildings.set(b.id, b);
       for (const car of lm.cars) walls?.addPolygon(rotatedRect(car.x, car.y, car.angle, CAR_SIZE.length / 2, CAR_SIZE.width / 2));
       for (const pole of lm.flagpoles) walls?.addCircle(pole.x, pole.y, 0.15, 6);
+      // a kerti kemencék téglatalapzata (nem dönthető le, a lövés is megáll rajta)
+      for (const o of lm.ovens ?? []) walls?.addPolygon(rotatedRect(o.x, o.y, o.angle, OVEN.halfL, OVEN.halfW));
       this.pavedRings = lm.areas.filter((a) => a.kind === 'plaza' || a.kind === 'asphalt').map((a) => a.ring);
       if (this.pavedRings.length) this.pavedBox = boxOf(this.pavedRings.flat());
     }

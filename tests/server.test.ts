@@ -322,6 +322,31 @@ describe('a meccs a szerveren', () => {
   }, 60000);
 });
 
+describe('kormány-ellenőrzés: a jelentés a szerver naplójába kerül', () => {
+  it('belépés nélkül is naplózza, megtisztítva; kapcsolatonként korlátozva', async () => {
+    const log: { who: string; text: string }[] = [];
+    const gate = new Gate(new Lobby(data), new Accounts(null), null, (who, text) => log.push({ who, text }));
+    const session = gate.connect({ send: () => undefined, close: () => undefined });
+    const send = (m: ClientMessage): void => session.message(JSON.stringify(m));
+    send({ t: 'wheelReport', text: 'Eszközök: 1\n„Xbox 360 Controller (XInput STANDARD GAMEPAD)”\u0007' + 'x'.repeat(5000) });
+    expect(log).toHaveLength(1);
+    expect(log[0].who).toBe('belépés nélkül');
+    expect(log[0].text).toContain('Xbox 360 Controller');
+    expect(log[0].text).toContain('\n');
+    expect(log[0].text).not.toContain('\u0007');
+    expect(log[0].text.length).toBeLessThanOrEqual(4000);
+    // rögtön utána a következő nem megy át (másodpercenként egy)
+    send({ t: 'wheelReport', text: 'második' });
+    expect(log).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    send({ t: 'wheelReport', text: 'harmadik' });
+    expect(log.map((l) => l.text)).toEqual([log[0].text, 'harmadik']);
+    // nem szöveg: eldobja
+    session.message(JSON.stringify({ t: 'wheelReport', text: 42 }));
+    expect(log).toHaveLength(2);
+  });
+});
+
 describe('regisztráció és belépés', () => {
   // a teszt saját, memóriában élő fióktárat használ
   const setup = (): { gate: Gate; accounts: Accounts } => {

@@ -9,7 +9,7 @@ import { SegmentGrid } from './collision';
 import { FELLABLE, type Fellables } from './props';
 import { BARREL, CLOAK, FLAME, MG, MINE, SMOKE, STRIKE, SUPER, WORKSHOP, insideSmoke, type WorkshopState, type BarrelState, type BoomKind, type MineState, type SmokeState, type StrikeState } from './gadgets';
 import type { Structures } from './structures';
-import { BOOST, CARGO_KINDS, isWeapon, LASER, mulberry32, OIL, PICKUP, pickKind, PICKUPS, ROCKET, TIMED_KINDS, type PickupKind, type TimedKind, type WeaponKind } from './pickups';
+import { BOOST, CARGO_KINDS, isWeapon, LASER, mulberry32, OIL, PICKUP, pickKind, PICKUPS, ROCKET, TIMED_KINDS, WEAPON_KINDS, type PickupKind, type TimedKind, type WeaponKind, type WeaponSlot } from './pickups';
 import type { NetRoad } from './roadnet';
 import { TURRET, VEHICLE, VEHICLES, VSTATE, type TurretState, type VehicleKind, type VehicleState, turretInterval, turretMaxHp, turretRange } from './vehicles';
 
@@ -248,13 +248,14 @@ export const WRECK = {
 export const wreckRadius = (wreck: { level: number }): number => WRECK.radius * tankSize(wreck);
 
 /**
- * A roncsok (kilőtt tankok és kiégett járművek) félretolása. A tank nekifeszül és tolja
- * őket: az 5. szinttől lassulás nélkül átgázol rajtuk és félrelöki őket, a kisebb tank a
- * szintjével arányos erővel, lassabban tolja (minél nehezebb a roncs, annál lassabban).
+ * A roncsok (kilőtt tankok és kiégett járművek) félretolása: már az 1. szintű tank is
+ * lassulás nélkül átgázol rajtuk és félrelöki őket az útjából. (Ha a freeLevel nagyobb,
+ * az alatta lévő tank a szintjével arányos erővel, lassabban tolja: minél nehezebb a
+ * roncs, annál lassabban.) A falnak szorult roncs megállítja a tankot.
  */
 export const PUSH = {
   /** ettől a szinttől a tank akadály nélkül, lassulás nélkül löki félre bármelyik roncsot */
-  freeLevel: 5,
+  freeLevel: 1,
   /** a kisebb tank tolóereje: szintenként ennyi (a roncs súlyához mérve) */
   perLevel: 1,
   /** a kilőtt tank roncsának súlya: alap + szintenként ennyi */
@@ -330,6 +331,8 @@ export interface TankInput {
   strike?: { x: number; y: number } | null;
   /** álcázás bekapcsolása (ha éppen használható) */
   cloak?: boolean;
+  /** fegyverváltás: ez legyen az aktív fegyver (ha megvan a tanknál) */
+  pick?: WeaponSlot | null;
 }
 
 /** Az időzített bónuszok hátralévő ideje másodpercben (0 = nem aktív). */
@@ -370,8 +373,10 @@ export interface TankState {
   homeY: number;
   homeAngle: number;
   effects: Effects;
-  /** a felvett fegyver (null: alaplövedék); megmarad, amíg másikat nem vesz fel, vagy ki nem lövik */
+  /** az aktív fegyver (null: alaplövedék) */
   weapon: WeaponKind | null;
+  /** a felvett fegyverek (WEAPON_KINDS sorrendben); a kilövéssel elvesznek */
+  arsenal: WeaponKind[];
   /** ennyi lövésig hármas még a lövés */
   tripleShots: number;
   /** pajzstöltetek száma */
@@ -722,6 +727,7 @@ export class World {
       homeAngle: angle,
       effects: noEffects(),
       weapon: null,
+      arsenal: [],
       tripleShots: 0,
       shield: 0,
       oil: 0,
@@ -914,8 +920,9 @@ export class World {
     tank.hp = tankMaxHp(tank);
     tank.alive = true;
     tank.effects = noEffects();
-    // a felvett fegyver a kilövéssel elveszett: újra az alaplövedék van
+    // a felvett fegyverek a kilövéssel elvesztek: újra csak az alaplövedék van
     tank.weapon = null;
+    tank.arsenal = [];
     tank.fuel = 0;
     tank.flaming = false;
     tank.tripleShots = 0;
@@ -1035,8 +1042,8 @@ export class World {
     nx = Math.max(area.minX + radius, Math.min(area.maxX - radius, res.x));
     ny = Math.max(area.minY + radius, Math.min(area.maxY - radius, res.y));
     let blocked = res.hit || nx !== res.x || ny !== res.y;
-    // A roncsokat a tank félretolja: az 5. szinttől akadály nélkül, a kisebb tank a szintjével
-    // arányos erővel (a maradékot nem tudja eltolni: azt ki kell kerülnie, ettől lassul).
+    // A roncsokat a tank félretolja: PUSH.freeLevel szinttől (most már az 1.-től) akadály nélkül;
+    // az alatta lévő tank a szintjével arányos erővel (a maradékot ki kell kerülnie, ettől lassul).
     const moving = Math.abs(stepLen) > 0.001;
     const dirX = moving ? Math.cos(heading) * Math.sign(stepLen) : 0;
     const dirY = moving ? Math.sin(heading) * Math.sign(stepLen) : 0;
@@ -1179,6 +1186,7 @@ export class World {
     tank.turretAngle = rotateToward(tank.turretAngle, aim, TANK.turretRate * dt);
 
     tank.cooldown = Math.max(0, tank.cooldown - dt);
+    if (input.pick) this.pickWeapon(tank, input.pick);
     if (tank.weapon === 'flame') this.stepFlame(tank, input.fire === true, dt);
     else {
       tank.flaming = false;
@@ -1324,10 +1332,11 @@ export class World {
    */
   private stepFlame(tank: TankState, firing: boolean, dt: number): void {
     if (tank.fuel <= 0) {
-      // kifogyott: a tank visszakapja az alapágyút
+      // kifogyott: a lángszóró kiesik, a tank a megmaradt legerősebb fegyverére vált (vagy az alapágyúra)
       tank.fuel = 0;
       tank.flaming = false;
-      tank.weapon = null;
+      tank.arsenal = tank.arsenal.filter((k) => k !== 'flame');
+      tank.weapon = tank.arsenal.at(-1) ?? null;
       return;
     }
     if (!firing) {
@@ -2338,6 +2347,23 @@ export class World {
     }
   }
 
+  /** Fegyverváltás: csak meglévő fegyverre (a lángszóróra csak, ha van üzemanyag). */
+  private pickWeapon(tank: TankState, pick: WeaponSlot): void {
+    const want = pick === 'basic' ? null : pick;
+    if (want === tank.weapon) return;
+    if (want && (!tank.arsenal.includes(want) || (want === 'flame' && tank.fuel <= 0))) return;
+    tank.weapon = want;
+    tank.flaming = false;
+    tank.flameTick = 0;
+  }
+
+  /** Felvett fegyver: a fegyvertárba kerül (ha még nincs ott), és rögtön ez lesz az aktív. */
+  private addWeapon(tank: TankState, kind: WeaponKind): void {
+    if (!tank.arsenal.includes(kind)) tank.arsenal = WEAPON_KINDS.filter((k) => k === kind || tank.arsenal.includes(k));
+    if (tank.weapon !== kind) tank.flaming = false;
+    tank.weapon = kind;
+  }
+
   private applyPickup(tank: TankState, kind: PickupKind): void {
     if (kind === 'shield') tank.shield = Math.min(PICKUP.maxShield, tank.shield + 1);
     else if (kind === 'oil') tank.oil = Math.min(PICKUP.maxOil, tank.oil + PICKUP.oilPerPickup);
@@ -2352,10 +2378,10 @@ export class World {
     }
     else if (kind === 'repair') tank.hp = Math.min(tankMaxHp(tank), tank.hp + PICKUP.repairAmount);
     else if (kind === 'flame') {
-      // lángszóró: az üzemanyag összeadódik, ha már az van a tanknál
-      tank.fuel = Math.min(FLAME.maxFuel, (tank.weapon === 'flame' ? tank.fuel : 0) + FLAME.fuel);
-      tank.weapon = 'flame';
-    } else if (isWeapon(kind)) tank.weapon = kind; // az előző fegyver helyére lép
+      // lángszóró: az üzemanyag összeadódik, ha már megvan a tanknál
+      tank.fuel = Math.min(FLAME.maxFuel, (tank.arsenal.includes('flame') ? tank.fuel : 0) + FLAME.fuel);
+      this.addWeapon(tank, 'flame');
+    } else if (isWeapon(kind)) this.addWeapon(tank, kind); // a többi fegyver mellé kerül
     else if (kind === 'triple') tank.tripleShots = Math.min(PICKUP.maxTripleShots, tank.tripleShots + PICKUP.tripleShots);
     else tank.effects[kind] = PICKUPS[kind].duration;
   }

@@ -9,10 +9,11 @@
 //   WEB_ROOT  – a kiszolgált oldal mappája (alapértelmezés: dist)
 //   ACCOUNTS_FILE – a játékosfiókok fájlja (alapértelmezés: data/accounts.json)
 //   STATS_FILE – a játéknapló: ki mikor és mennyit játszott (alapértelmezés: logs/statisztika.txt)
+//   WHEEL_LOG_FILE – a kormány-ellenőrzés jelentései: mit lát a játékosok böngészője (alapértelmezés: a STATS_FILE mellett kormany.txt)
 //   ADMINS_FILE – a szerver gazdáinak fiókneve soronként; ők nyithatnak nyitott játékot (alapértelmezés: data/admins.txt)
 //   OPEN_GAMES_FILE – a nyitott játékok mentése, újraindítás után ezek újra megnyílnak (alapértelmezés: data/open-games.json)
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import process from 'node:process';
@@ -31,6 +32,8 @@ const MAP_FILE = path.resolve(ROOT, process.env.MAP_FILE || 'assets/maps/process
 const WEB_ROOT = path.resolve(ROOT, process.env.WEB_ROOT || 'dist');
 const ACCOUNTS_FILE = path.resolve(ROOT, process.env.ACCOUNTS_FILE || 'data/accounts.json');
 const STATS_FILE = path.resolve(ROOT, process.env.STATS_FILE || 'logs/statisztika.txt');
+// (alapból a játéknapló mellett: a felhőben így /opt/tank/logs/kormany.txt, a szolgáltatás átírása nélkül is)
+const WHEEL_LOG_FILE = path.resolve(ROOT, process.env.WHEEL_LOG_FILE || path.join(path.dirname(STATS_FILE), 'kormany.txt'));
 const ADMINS_FILE = path.resolve(ROOT, process.env.ADMINS_FILE || 'data/admins.txt');
 
 /** A szerver gazdái: soronként egy fióknév (a # utáni rész megjegyzés). Ha nincs ilyen fájl, nincs gazda. */
@@ -74,7 +77,17 @@ const TYPES: Record<string, string> = {
 const mapData = JSON.parse(readFileSync(MAP_FILE, 'utf8')) as MapData;
 const lobby = new Lobby(mapData, undefined, ADMINS, openGameStore);
 const accounts = new Accounts(ACCOUNTS_FILE);
-const gate = new Gate(lobby, accounts, new StatsLog(STATS_FILE));
+/** A kormány-ellenőrzés jelentései: ki, mikor, mit lát a böngészője (a kormánygondok távoli kivizsgálásához). */
+const wheelLog = (who: string, text: string): void => {
+  try {
+    mkdirSync(path.dirname(WHEEL_LOG_FILE), { recursive: true });
+    const stamp = new Date().toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' });
+    appendFileSync(WHEEL_LOG_FILE, `=== ${stamp} · ${who} ===\r\n${text.replace(/\r?\n/g, '\r\n')}\r\n\r\n`);
+  } catch (error) {
+    console.error('A kormány-jelentés nem írható:', error);
+  }
+};
+const gate = new Gate(lobby, accounts, new StatsLog(STATS_FILE), wheelLog);
 
 /** Biztonsági fejlécek minden válaszhoz: idegen oldal nem ágyazhatja be a játékot, és a böngésző nem találgat fájltípust. */
 const SECURITY_HEADERS = {

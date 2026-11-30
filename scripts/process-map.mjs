@@ -35,15 +35,15 @@ const EARTH_R = 6371008.8;
 // Stilizált (játékmenethez igazított) útszélességek méterben – nem mért adat.
 // A közutak kétsávosak: két tank kényelmesen elfér egymás mellett.
 const ROAD_WIDTH = {
-  motorway: 16, trunk: 16, primary: 16, secondary: 16, tertiary: 13,
-  motorway_link: 9, trunk_link: 9, primary_link: 9, secondary_link: 9, tertiary_link: 9,
-  unclassified: 11, residential: 11, living_street: 9.5, pedestrian: 7, service: 6.5,
+  motorway: 20, trunk: 20, primary: 20, secondary: 20, tertiary: 16.5,
+  motorway_link: 11, trunk_link: 11, primary_link: 11, secondary_link: 11, tertiary_link: 11,
+  unclassified: 14, residential: 14, living_street: 12, pedestrian: 8.5, service: 8,
   track: 4.5, cycleway: 3, footway: 2.5, path: 2, steps: 2.5,
 };
 // Ha egy épület közelebb van az út tengelyéhez, az út eddig az értékig szűkülhet.
 const ROAD_MIN_WIDTH = {
-  motorway: 12, trunk: 12, primary: 12, secondary: 12, tertiary: 10, unclassified: 8.5, residential: 8.5,
-  living_street: 7.5, service: 4.5,
+  motorway: 14, trunk: 14, primary: 14, secondary: 14, tertiary: 12, unclassified: 10.5, residential: 10.5,
+  living_street: 9, service: 5.5,
 };
 /** Az úttest széle és az épületek között legalább ennyi hely marad (m). */
 const ROAD_CLEARANCE = 0.6;
@@ -573,6 +573,8 @@ let handReplaced = 0;
 let handCovers = [];
 /** A rajzokról felvett fák (x, y, sugár), és a területek, ahol a rajz adja a fákat. */
 let handTrees = [];
+/** a kerti kemencék miatt kimaradt épületek */
+let ovenReplaced = 0;
 let handTreeCovers = [];
 const inCovers = (covers, x, y) => covers.some((c) => x > c[0] && x < c[2] && y > c[1] && y < c[3]);
 try {
@@ -664,7 +666,24 @@ if (landmarks) {
     lamps: landmarks.lamps.map(shift),
     cars: landmarks.cars.map(move),
     trees: (landmarks.trees ?? []).map(move),
+    ovens: (landmarks.ovens ?? []).map(({ note, ...o }) => move(o)),
   };
+  // a kerti kemence helyén nincs épület (pl. ahol a rajzon melléképület állt, ott most kemence van)
+  const ovenSpots = landmarks.ovens;
+  if (ovenSpots.length) {
+    const before = buildings.length;
+    const underOven = (b) => ovenSpots.some((o) => pipFlat(o.x, o.y, b.pts));
+    const kept = buildings.filter((b) => !underOven(b));
+    if (kept.length !== before) {
+      // a kézzel felvett házak száma is csökken, ha egy közülük adta át a helyét
+      handBuildings -= buildings.filter((b) => b.src === 'hand' && underOven(b)).length;
+      buildings.length = 0;
+      buildings.push(...kept);
+      bGrid.clear();
+      buildings.forEach((_, i) => indexBuilding(i));
+      ovenReplaced = before - kept.length;
+    }
+  }
   for (const b of landmarks.buildings) {
     if (!buildings.some((x) => x.id === b.id)) warn(`A tereptárgy-fájlban szereplő épület (${b.name}, ${b.id}) nincs az OSM-adatban.`);
   }
@@ -1302,6 +1321,24 @@ if (narrowedRoads) warn(`${narrowedRoads} útdarab a közeli épületek miatt ke
 if (trimmedBuildings || removedBuildings) warn(`${trimmedBuildings} épület alaprajzát az út széléhez igazítottuk, ${removedBuildings} épület kimaradt, mert az útra esett.`);
 const genericBuildings = buildings.filter((b) => b.kind === 'yes' && !b.src).length;
 
+// a kerti kemencék körül nincs fa és bokor (a talapzat, a farakás és a füst helye)
+{
+  const ovens = landmarks?.ovens ?? [];
+  const clear = (x, y, r) => ovens.some((o) => Math.hypot(x - o.x, y - o.y) < 3.2 + r * 0.6);
+  // helyben szűrünk (a tömbök nagyok: a kiterítéses push túlcsordítaná a vermet)
+  const keepWhere = (arr, stride) => {
+    let w = 0;
+    for (let k = 0; k < arr.length; k += stride) {
+      if (clear(arr[k], arr[k + 1], arr[k + 2])) continue;
+      for (let j = 0; j < stride; j++) arr[w + j] = arr[k + j];
+      w += stride;
+    }
+    arr.length = w;
+  };
+  keepWhere(decorTrees, 4);
+  keepWhere(decorBushes, 3);
+}
+
 const countBy = (arr) => arr.reduce((m, o) => ((m[o.kind] = (m[o.kind] ?? 0) + 1), m), {});
 const stats = {
   buildings: buildings.length,
@@ -1324,6 +1361,8 @@ const stats = {
   removedBuildings,
   handBuildings,
   handReplaced,
+  ovenReplaced,
+  ovens: landmarks?.ovens?.length ?? 0,
   generatedHouses,
   generatedSheds,
   generatedTrees: decorTrees.length / 4,

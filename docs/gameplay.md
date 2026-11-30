@@ -62,7 +62,7 @@ mozdulattal beállítja az egész meccset a játékosszámhoz. Alapérték: **P�
 - **Beállítások:** a hangerő (0–100%, alapérték 80; a csúszka elengedésekor
   próbahang szól) és a billentyűkiosztás. Műveletenként két billentyű adható
   meg; egy billentyű csak egy művelethez tartozhat. A beállítás a böngészőben
-  megmarad.
+  megmarad. Itt kapcsolható be a **kormány és pedál** is (lásd lent).
 - **Multiplayer:** a nyitott játékok listája, belépés, új játék létrehozása
   (lásd [multiplayer.md](multiplayer.md)).
 
@@ -73,7 +73,8 @@ mozdulattal beállítja az egész meccset a játékosszámhoz. Alapérték: **P�
 | W / ↑ | előre, amerre a tank eleje (a sárga orr) néz |
 | S / ↓ | tolatás (lassabb) |
 | A D / ← → | a tank testének forgatása, helyben is |
-| Egér | a torony a kurzor felé fordul; bal gomb: lövés, jobb gomb: olajfolt |
+| Egér | a torony a kurzor felé fordul; bal gomb: lövés, jobb gomb: olajfolt; görgő: fegyverváltás |
+| 1–5 | fegyver választása (1: alap, 2: nehéz, 3: rakéta, 4: lézer, 5: lángszóró) |
 | Szóköz | lövés |
 | Shift | gyorsító |
 | E | olajfolt lerakása a tank mögé (ha van töltet) |
@@ -90,6 +91,86 @@ mozdulattal beállítja az egész meccset a játékosszámhoz. Alapérték: **P�
 | F | teljes képernyős mód be/ki (a játék bal alsó sarkában halványan ki is van írva; teljes képernyőn eltűnik) |
 | H | információs panel be/ki |
 | Esc | menü (billentyűk, kilépés) |
+
+### Kormány és pedál
+
+A beállításokban: „Kormánnyal és pedállal játszom” (alapból ki). Kikapcsolva a
+kormány beállításai és a táblázat „Kormánygomb” oszlopa nem látszik. A böngésző
+a USB-s kormányt és pedált játékvezérlőként látja; az oldal csak az első
+gombnyomás vagy mozdulat után mutatja meg.
+
+**Xbox 360-as kormányhoz Firefox kell.** Kipróbálva (Thrustmaster Ferrari 458,
+Windows 11): a Chrome (158) egyáltalán nem jelzi a kormányt – sem alapból, sem az
+`EnableWindowsGamingInputDataFetcher` kikapcsolásával –, pedig a Windows látja
+(XInput, „kormány” altípus; a Windows.Gaming.Input RacingWheel-nek, nem Gamepad-nek
+sorolja). A Firefox azonnal látja: `xinput`, `standard` kiosztás, kormány a 0.
+tengely, gáz a 7. gomb (fokozatos). Ezért Chrome-ban/Edge-ben a tanácsok között
+az első: nyisd meg Firefoxban.
+
+Az **Xbox 360-as (XInput) kormányokat** (pl. Thrustmaster Ferrari 458 Italia) a
+böngésző „standard” kiosztású vezérlőnek látja: a kormány a 0. tengely, a pedálok
+viszont a két analóg ravaszgomb (7. és 8. gomb). A játék ezeket a tengelysor végére
+teszi (4. tengely: bal ravasz, 5.: jobb ravasz), így a betanítás és a varázsló
+ugyanúgy működik; gombként nem jelentkeznek (az XInput-eszközt a neve alapján is
+felismeri, ha a böngésző nem jelez kiosztást). Kipróbálás kormány nélkül:
+`?kormanyteszt=xbox` (a sima `?kormanyteszt` a tengelyes pedálú kormányt utánozza).
+
+**Kormány-ellenőrzés (ha nem működik):** a beállításokban, a kormány része alatt
+„🔧 Nem működik? Kormány-ellenőrzés (felnőtteknek)”:
+
+- tanácsok sorban: gombnyomás az oldalon (a böngésző csak utána mutatja meg),
+  ha más játékban működik, az és a Steam bezárása (lefoglalhatja), közvetlen USB, `joy.cpl`, az Eszközkezelőben a meghajtó nélküli Xbox 360-as
+  kormány („Ferrari 458 Racing Wheel”, 28-as hiba) kézi beállítása „Xbox 360
+  Controller for Windows”-ra, PC-kapcsoló; Chrome-ban, Edge-ben és Safariban először: nyisd meg Firefoxban;
+- élő jelentés arról, mit lát a böngésző: böngésző és rendszer, biztonságos oldal,
+  van-e kormányfigyelés, a csatlakozási események, az eszközök neve, kiosztása,
+  tengelyei és gombjai, a betanított tengelyek;
+- „Elküldöm a játék gazdájának” (a szerver naplójába) és „Másolás” gomb.
+
+A varázsló is segít: ha 8 másodperc után sincs eszköz, sárga dobozban megjelennek
+a felnőtteknek szóló tanácsok. A jelentés **magától is elmegy** a szerverre, ha a
+varázsló nem talál eszközt, ha egy betanítási lépés 20 másodperc után sem sikerül,
+illetve amikor egy eszköz először megjelenik (oldalanként helyzetenként egyszer,
+legfeljebb 6). A szerver a `logs/kormany.txt`-be írja (a felhőben
+`/opt/tank/logs/kormany.txt`; letöltés: `kormany-naplo.bat`) – így a kormány
+nélkül is kideríthető, mi a gond a játékos gépén.
+
+**Varázsló („Kormány beállítása lépésről lépésre”):** gyerekbarát, nagy betűs,
+rajzos lépések – egy felnőtt felolvassa, a gyerek teker és nyom. Első bekapcsoláskor
+magától megnyílik. Minden lépés magától észreveszi, ha sikerült (dicséret, majd
+továbblép); a gombos lépések kihagyhatók, a már beállított gomb megtartható.
+Lépések: bedugás → kormány (jobbra, vissza) → gáz → fék → „Próbáld ki!” (egy kis
+tank úgy mozog, ahogy a játékban; a kanyar gyorsasága: lassan 80% / közepesen 50% /
+gyorsan 30%; „magától mozog” gomb: +4% holtjáték) → lövés → fegyverváltás → ágyú
+balra / jobbra → turbó → „Még több gomb?” (igen: előző fegyver, olaj, ágyú lerakása, akna, füst, tüzérségi csapás,
+láthatatlanság, beszéd, eredmények, nagy térkép) → kész. Ugyanaz a gomb a varázslón
+belül csak egy dologra adható. A részletes beállítások (élő tengelycsíkok, betanító
+gombok, csúszkák) a „Haladó beállítások” alatt vannak.
+
+- **Tengelyek:** kormány, gázpedál, fékpedál – a „Betanítás” gombbal: a kormányt
+  teljesen jobbra, majd vissza középre; a pedált teljesen le, majd fel. Minden
+  kormány máshogy jelentkezik (fordított pedál, más tengelysorrend, egyes pedálok
+  az első mozdulatig 0-t jeleznek) – a betanítás ezt mind kezeli. A kormány alapból
+  a 0. tengely. Élő csíkok mutatják az állásukat.
+- **Vezetés:** a gázpedál fokozatos gáz előre, a fékpedál tolat (a tankban nincs
+  külön fék és váltó); a kormány elfordítása arányos fordulás – a „végállás ennyi
+  részénél” csúszkán állítható, mennyi elfordításnál teljes a kanyar (alap 50%);
+  holtjáték alap 4%. A billentyűk közben is működnek.
+- **Gombok:** a billentyűtábla harmadik oszlopa: minden művelethez (lövés,
+  fegyverváltás, gyorsító, olaj, ágyú, akna, füst, csapás, álcázás, üzenet, beszéd, eredménytábla,
+  térkép, GPS…) egy kormánygomb; egy gomb csak egy művelethez tartozhat. A gombok a
+  játékban ugyanúgy hatnak, mint a billentyűk (a súgóban is megjelennek).
+- **Torony:** kormánnyal a torony a menetirányba néz; a „Torony balra / jobbra”
+  gombok (pl. a váltófülek) forgatják, a kettő együtt visszaállítja előre. Ez a két
+  művelet billentyűre is tehető. Az egér megmozdítására a játéktéren újra az egér céloz.
+- **Tüzérségi csapás** kormánnyal: nincs mivel kattintani a térképen, ezért 55 m-re
+  előre, a torony irányába esik.
+- Erővisszacsatolást (a kormány ellenállása, rázás) a böngészők nem engednek.
+- **Kipróbálás kormány nélkül:** a cím végére `?kormanyteszt` (pl.
+  `https://tank.misleny-gamecenter.hu/?kormanyteszt`): a bal alsó sarokban virtuális
+  kormány jelenik meg (kormány-, gáz- és fékcsúszka, 14 gomb; a gomb amíg nyomod,
+  jobb klikkre beragad). A pedáljai fordítottak és az első mozdulatig 0-t jeleznek,
+  mint sok valódi pedál.
 
 Irányítási modell: klasszikus tankirányítás – az A/D a tank testét forgatja,
 a W/S a test saját iránya szerint visz előre vagy hátra, a torony ettől
@@ -163,8 +244,8 @@ Játék közben állandóan a **térkép** (jobb felül), a **menü gombja**
 - **A pálya a kijelölt játéktérre van vágva:** a kamera a játéktér szélén
   megáll (a határt sárga vonal jelzi), azon túl semmi nem látszik – a térképen sem.
 - **A tank sávja** a bal szélen, egymás alatt (így nem lóg bele az órába):
-  felül a tank szintje, alatta az álcázás állapota, majd ami éppen nála van – a
-  fegyver (nehéz lövedék, rakéta, lézer), a hármas lövés hátralévő lövései, a pajzs, az olaj, a lövegek, az
+  felül a tank szintje, alatta az álcázás állapota, majd ami éppen nála van – az
+  aktív fegyver (a többi meglévő a fegyver-körmenüben), a hármas lövés hátralévő lövései, a pajzs, az olaj, a lövegek, az
   aknák, a füst, valamint az időre szóló tárgyak a hátralévő másodpercekkel.
   Amit billentyűvel lehet használni, annál a **beállított billentyű** is ott
   áll zárójelben, pl. „Löveg (Q) ×5”, „Akna (R) ×2”.
@@ -210,8 +291,15 @@ Játék közben állandóan a **térkép** (jobb felül), a **menü gombja**
   3 másodpercig bírja: ekkor túlmelegszik, és nem használható, amíg teljesen
   le nem hűl (kb. 6 másodperc). Ha előbb elengeded, a hő fokozatosan csökken.
 - **Akadályok:** az épületek, vízfelületek, kerítések, parkoló autók, a
-  közlekedő járművek, a telepített ágyúk és a roncsok nem járhatók át. A fák és a villanyoszlopok nem akadályok: a tank
+  közlekedő járművek és a telepített ágyúk nem járhatók át. A fák és a villanyoszlopok nem akadályok: a tank
   kidönti őket. A bokrokon és a patakokon át lehet hajtani.
+- **Roncsok:** a kilőtt tankok és a kiégett járművek (autó, teherautó, busz)
+  roncsát **már az 1. szintű tank is félretolja**: lassulás nélkül átgázol rajta, a
+  roncs oldalra csúszik és elfordul, a mögötte állót is odébb löki; közben por
+  száll, csikorgó, ropogó hang szól. A falnak (épületnek) szorult roncs viszont
+  megállítja a tankot. A botok sem kerülik ki a roncsokat. (A szabály a `PUSH`
+  állandókban van; a `freeLevel` megemelésével a kisebb tankok újra csak lassabban,
+  a szintjükkel arányos erővel tolnák a roncsot.)
 - **A játéktér határa** fal: a tank nem megy át rajta, a lövedék ott becsapódik.
 - **Sebzés:** a tank életereje 200 (szintenként 24-gyel több, a 20. szinten
   656), vagyis a kezdő tank nyolc sima lövedéket bír ki. Egy sima lövedék 25-öt
@@ -250,7 +338,7 @@ Játék közben állandóan a **térkép** (jobb felül), a **menü gombja**
     tartasz („bot 2/3”); a számláló a halállal nem vész el.
   - **Halál:** a kilőtt tank **egy szintet veszít** (az 1. szint alá nem megy),
     és az új szintjéhez járó teljes életerővel éled újra. A felszerelése is
-    elvész: a felvett fegyver, a pajzs, az olaj, az akna, a füst, a
+    elvész: a felvett fegyverek, a pajzs, az olaj, az akna, a füst, a
     telepíthető ágyú töltetei és az időre szóló hatások.
   Így a vezető előnye nem nő a végtelenségig, és aki lemaradt, egy jó
   kilövéssel sokat behozhat.
@@ -387,7 +475,7 @@ játékost megtámadják. Életük korlátlan: kilövés után máshol élednek 
   ráhagyással) – messzebbről csak közelednek.
 - **Üldözés:** ha szem elől tévesztik, 9 másodpercig az utolsó ismert helye
   felé tartanak.
-- **Akadályok:** tapogatókkal kerülik a falakat és a roncsokat. Ha mégsem
+- **Akadályok:** tapogatókkal kerülik a falakat (a roncsokat nem: átgázolnak rajtuk). Ha mégsem
   haladnak, kitolatnak, körbenéznek, és a legszabadabb irányba indulnak; ha
   így sem szabadulnak, a játék új helyre teszi őket (csak ha 110 m-en belül
   nincs játékos).
@@ -600,9 +688,9 @@ múlva új jelenik meg, máshol. A tank érintésre veszi fel őket.
 
 | Tárgy | Hatás | Meddig tart |
 |---|---|---|
-| Nehéz lövedék | fegyver: nagyobb robbanás, gyorsabb lövedék, dupla sebzés | a következő fegyverig vagy a kilövésig |
-| Rakéta | fegyver: lassan indul, felgyorsul, kb. 160 m-re repül, területre sebez | a következő fegyverig vagy a kilövésig |
-| Lézer | fegyver: azonnal célba érő sugár 160 m-ig, 24 sebzés; a sugár a csőből indul (menet közben is), vakító sárga mag kettős lila spirállal | a következő fegyverig vagy a kilövésig |
+| Nehéz lövedék | fegyver: nagyobb robbanás, gyorsabb lövedék, dupla sebzés | a kilövésig |
+| Rakéta | fegyver: lassan indul, felgyorsul, kb. 160 m-re repül, területre sebez | a kilövésig |
+| Lézer | fegyver: azonnal célba érő sugár 160 m-ig, 24 sebzés; a sugár a csőből indul (menet közben is), vakító sárga mag kettős lila spirállal | a kilövésig |
 | Pattanó lövedék | az alap- és a nehéz lövedék a falról kétszer visszapattan (a rakéta és a lézer nem) | 60 mp |
 | Hármas lövés | három lövedék (rakéta, lézersugár) legyezőben, bármelyik fegyverrel | 25 lövés (összeadódik, legfeljebb 75) |
 | Gyorstöltő | 2,5-szer gyorsabb tüzelés | 15 mp |
@@ -619,7 +707,29 @@ múlva új jelenik meg, máshol. A tank érintésre veszi fel őket.
 | Géppuska | a tank jobb oldalára szerelt géppuska magától lő a legközelebbi ellenségre (40 m-en belül, ha rálát): másodpercenként kb. 8 lövés, egyenként 2,5 sebzés; a fő fegyver mellett működik, álcázva hallgat. A lövedékek rövid csíkként repülnek a célig (minden harmadik fényes nyomjelző), a csőnél torkolattűz villog, oldalra hüvelyek repülnek, a becsapódásnál szikra és por | 60 mp |
 | Szupertárgy | teljes javítás, tele pajzs, háromszoros sebzés (csak a pálya közepén jelenik meg, percenként) | 20 mp |
 
-Egyszerre egy fegyver lehet a tanknál: az újonnan felvett a régi helyére lép.
+**Fegyvertár:** a felvett fegyverek (nehéz lövedék, rakéta, lézer, lángszóró) mind
+megmaradnak a tanknál az alaplövedék mellett, a kilövésig; közülük egy az aktív. Az
+újonnan felvett fegyver rögtön aktív lesz; ha már megvolt, a lángszóró üzemanyaga
+hozzáadódik, a többinél csak aktív lesz. A lángszóró üzemanyaga váltáskor megmarad;
+ha elfogy, a lángszóró kiesik, és a tank a megmaradt legerősebb fegyverére vált.
+
+- **Váltás:** egérgörgő (le: következő, fel: előző – a menü és a nagy térkép fölött
+  nem), **1–5** számbillentyű (1: alap, 2: nehéz, 3: rakéta, 4: lézer, 5: lángszóró;
+  ha a számbillentyű nincs más műveletre beállítva; ha nincs olyan fegyvered, szól),
+  és a „Következő / Előző fegyver” művelet (billentyűre és kormánygombra is tehető).
+  Váltáskor rövid kattanás szól.
+- **Kijelzés:** a bal oldali sávban az aktív fegyver (sárga keret; mellette, hány
+  további fegyvered van, lángszórónál az üzemanyag), és a bal szélen egy **halvány
+  körmenü** a meglévő fegyverekkel (az aktív kiemelve, közepén a neve, mellettük a
+  számbillentyű). Csak akkor látszik, ha az alaplövedéken kívül is van fegyvered;
+  váltáskor és új fegyver felvételekor 1,5 mp-re kivilágosodik.
+- **A lövést módosító tárgyak** (hármas lövés, gyorstöltő, pattanó lövedék, géppuska)
+  nem fegyverek: ugyanúgy működnek, mint eddig, mindig az aktív fegyverre hatnak.
+- **Ritkább fegyvertárgyak:** mivel megmaradnak, a fegyverek a tárgyak kb. tizedét
+  adják (a súlyuk a felére csökkent).
+- **Botok:** ők is gyűjtik a fegyvereket (a felvevő botok), és a távolság szerint
+  választanak: közelre a lángszóró (folyamatosan szórják, amíg a cél a láng hosszán
+  belül van), messzire a lézer, a rakéta, a nehéz lövedék.
 
 ### Ami még nincs kész
 

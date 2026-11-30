@@ -140,8 +140,8 @@ export class ClientWorld {
   input(input: TankInput): void {
     const copy: TankInput = { throttle: input.throttle, turn: input.turn, aim: input.aim, fire: input.fire, drop: input.drop, boost: input.boost, deploy: input.deploy };
     const s = ++this.seq;
-    // az aknát, a füstöt, a tüzérségi csapást és az álcázást csak a szerver hajtja végre: az előrejelzésbe nem kerülnek be
-    this.net.send({ t: 'input', s, i: packInput({ ...copy, mine: input.mine, smoke: input.smoke, strike: input.strike, cloak: input.cloak }) });
+    // az aknát, a füstöt, a tüzérségi csapást, az álcázást és a fegyverváltást csak a szerver hajtja végre: az előrejelzésbe nem kerülnek be
+    this.net.send({ t: 'input', s, i: packInput({ ...copy, mine: input.mine, smoke: input.smoke, strike: input.strike, cloak: input.cloak, pick: input.pick }) });
     if (!this.predicting) return;
     this.pending.push({ s, input: copy });
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING);
@@ -253,8 +253,8 @@ export class ClientWorld {
     const wasPredicting = this.predicting;
 
     // a megjelenített tank minden nem mozgási adata (életerő, fegyver, életek…) a szerveré
-    Object.assign(shown, me, { effects: { ...me.effects } });
-    Object.assign(this.ptank, me, { id: this.ptank.id, effects: { ...me.effects } });
+    Object.assign(shown, me, { effects: { ...me.effects }, arsenal: [...(me.arsenal ?? [])] });
+    Object.assign(this.ptank, me, { id: this.ptank.id, effects: { ...me.effects }, arsenal: [...(me.arsenal ?? [])] });
     this.predicting = me.alive && !me.out;
     if (!this.predicting) {
       this.pending.length = 0;

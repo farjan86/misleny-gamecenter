@@ -16,7 +16,7 @@ const n = (v: number): string => String(Math.round(v * 100) / 100).replace('.', 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 const fire = (factor = 1): string => `${n(TANK.fireCooldown * factor)} mp`;
 const levelDamage = (level: number): number => 1 + LEVEL.damage * (level - 1);
-const WEAPON_LASTS = 'amíg másik fegyvert nem veszel fel, vagy ki nem lőnek';
+const WEAPON_LASTS = 'amíg ki nem lőnek – a felvett fegyverek mind megmaradnak, görgővel vagy 1–5-tel váltasz köztük';
 
 interface Entry {
   /** mit csinál */
@@ -238,6 +238,7 @@ export function buildGuide(root: HTMLElement, keys: KeyBindings): void {
     'A tank és a szintek',
     `<ul class="guide-list">
       <li><b>Szintek:</b> 1–${LEVEL.max}. Egy játékos kilövése egy szint; ha legalább ${LEVEL.upsetGap} szinttel erősebb volt nálad, ${LEVEL.upsetGain}. ${LEVEL.botKills} bot ér egy szintet. A botok szívóssága a játék beállítása: közepes szinten kisebbet sebeznek (${Math.round(BOT_POWER.damage * 100)}%) és gyengébb a páncéljuk (${Math.round(BOT_POWER.armor * 100)}% sebzést kapnak), a legszívósabb bot egyenrangú a játékossal. A botok nem vesznek fel tárgyat és nem fejlődnek – kivéve a két legügyesebb szintet (nagyon ügyes, ultra ügyes). Ha kilőnek, ${LEVEL.deathLoss} szintet veszítesz, és a felszerelésed elvész (a lövegekből újra ${TURRET.base} jár).</li>
+      <li><b>Fegyvertár:</b> minden felvett fegyver megmarad (a kilövésig); az új rögtön aktív lesz. Váltás: egérgörgő, 1–5 (1: alap, 2: nehéz, 3: rakéta, 4: lézer, 5: lángszóró)${keys.nextWeapon.length ? `, vagy ${esc(keysText(keys, 'nextWeapon'))}` : ''}. A meglévők a bal szélen, halvány körben látszanak. A hármas lövés, a gyorstöltő és a pattanó lövedék mindig az aktív fegyverre hat.</li>
       <li><b>Kilövéssorozat:</b> minden ${STRIKE.every}. kilövés után (halál nélkül) tüzérségi csapás jár – ${esc(keysText(keys, 'strike'))}: feljön a nagy térkép, és azon kell kattintani a célpontra.</li>
       <li><b>Álcázás:</b> minden tank alapképessége (${esc(keysText(keys, 'cloak'))}): ${CLOAK.duration} mp-ig halvány sziluett vagy, a térképen nem látszol; a lövés megszünteti.</li>
       <li><b>Rombolás:</b> minden tank rombolja az épületet, amelynek nekifeszül; a nagyobb tank gyorsabban, a nehéz tankok a kisebb házakon megállás nélkül áthajtanak. A fák és oszlopok kidőlnek.</li>

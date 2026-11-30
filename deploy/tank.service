@@ -18,6 +18,7 @@ Environment=ACCOUNTS_FILE=/opt/tank/data/accounts.json
 Environment=ADMINS_FILE=/opt/tank/data/admins.txt
 Environment=OPEN_GAMES_FILE=/opt/tank/data/open-games.json
 Environment=STATS_FILE=/opt/tank/logs/statisztika.txt
+Environment=WHEEL_LOG_FILE=/opt/tank/logs/kormany.txt
 ExecStart=/usr/local/bin/node dist-server/server.mjs
 Restart=always
 RestartSec=3

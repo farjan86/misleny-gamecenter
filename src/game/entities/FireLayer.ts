@@ -2,6 +2,8 @@
 // kilőtt tankok egy ideig égnek. Csak megjelenítés – a szimulációra nincs
 // hatása, a tűz nem sebez. A látómezőn kívüli tüzeknek nincs sprite-juk, a
 // lángok és a füstpamacsok készletből újrahasznosulnak.
+// A kerti kemencék (tűzhelyek) állandóan égnek: a szájukban parázs izzik, a kéményükből
+// világos fafüst száll; ezek az új körrel sem alszanak ki.
 
 import Phaser from 'phaser';
 import { FIRE_FRAMES, GTEX } from './gameTextures';
@@ -31,8 +33,25 @@ interface Fire {
   glow: Phaser.GameObjects.Image | null;
 }
 
+/** Állandóan égő tűzhely (kerti kemence): a szájában parázs, a kéményéből füst száll. */
+interface Hearth {
+  /** a száj (a parázs) helye méterben */
+  x: number;
+  y: number;
+  /** a kémény helye méterben */
+  sx: number;
+  sy: number;
+  puff: number;
+  glow: Phaser.GameObjects.Image | null;
+}
+
+/** a fafüst világosabb és lassabban oszlik, mint az égő roncsok sötét füstje */
+const WOOD_SMOKE = 0x77726c;
+const FIRE_SMOKE = 0x3a3632;
+
 export class FireLayer {
   private readonly fires: Fire[] = [];
+  private readonly hearths: Hearth[] = [];
   private readonly flamePool: Phaser.GameObjects.Sprite[] = [];
   private readonly glowPool: Phaser.GameObjects.Image[] = [];
   private readonly smokePool: Phaser.GameObjects.Image[] = [];
@@ -61,6 +80,11 @@ export class FireLayer {
     let n = 0;
     for (const fire of this.fires) if (fire.flame) n++;
     return n;
+  }
+
+  /** Állandóan égő tűzhely: a száj (parázs) és a kémény helye méterben. */
+  addHearth(x: number, y: number, chimneyX: number, chimneyY: number): void {
+    this.hearths.push({ x, y, sx: chimneyX, sy: chimneyY, puff: this.rnd() * 0.3, glow: null });
   }
 
   /** Tűz gyújtása a megadott helyen (méterben); `size`: a láng fél szélessége, `life`: az égés ideje (mp). */
@@ -116,6 +140,7 @@ export class FireLayer {
   /** `view`: a látómező világpixelben; `dt`: az eltelt idő másodpercben. */
   update(view: Phaser.Geom.Rectangle, dt: number): void {
     const { fires, ppm } = this;
+    if (this.hearths.length) this.updateHearths(view, dt);
     if (fires.length === 0) return;
     const margin = 5 * ppm;
     for (let i = fires.length - 1; i >= 0; i--) {
@@ -156,18 +181,49 @@ export class FireLayer {
     }
   }
 
-  private puff(x: number, y: number, size: number): void {
-    const puff = this.smokePool.pop() ?? this.scene.add.image(0, 0, GTEX.smoke).setDepth(SMOKE_DEPTH).setTint(0x3a3632);
+  /** A kemencék: a szájukban pislákoló parázs, a kéményükből folyamatosan száll a füst. */
+  private updateHearths(view: Phaser.Geom.Rectangle, dt: number): void {
+    const { ppm } = this;
+    const margin = 12 * ppm; // a füst messzebbre is ellátszik
+    for (const h of this.hearths) {
+      const px = h.x * ppm;
+      const py = h.y * ppm;
+      if (px < view.x - margin || px > view.right + margin || py < view.y - margin || py > view.bottom + margin) {
+        if (h.glow) {
+          h.glow.setVisible(false);
+          this.glowPool.push(h.glow);
+          h.glow = null;
+        }
+        continue;
+      }
+      if (!h.glow) {
+        h.glow = this.glowPool.pop() ?? this.scene.add.image(0, 0, GTEX.glow).setDepth(GLOW_DEPTH).setBlendMode(Phaser.BlendModes.ADD);
+        h.glow.setPosition(px, py).setVisible(true);
+      }
+      // pislákoló parázsfény
+      h.glow.setScale((2.2 * ppm) / 48).setAlpha(0.35 + 0.25 * this.rnd());
+      h.puff -= dt;
+      if (h.puff <= 0) {
+        h.puff = 0.1 + this.rnd() * 0.1;
+        const jitter = 0.25 * ppm;
+        this.puff(h.sx * ppm + (this.rnd() - 0.5) * jitter, h.sy * ppm + (this.rnd() - 0.5) * jitter, 1.3 + this.rnd() * 0.6, WOOD_SMOKE, 0.8, 3.6);
+      }
+    }
+  }
+
+  private puff(x: number, y: number, size: number, tint = FIRE_SMOKE, alpha = 0.72, grow = 1.9): void {
+    const puff = this.smokePool.pop() ?? this.scene.add.image(0, 0, GTEX.smoke).setDepth(SMOKE_DEPTH);
     const s = (size * this.ppm) / 14;
-    const drift = (3.5 + this.rnd() * 3.5) * this.ppm;
-    puff.setPosition(x, y).setScale(s * 0.6).setAlpha(0.72).setVisible(true);
+    const slow = tint === WOOD_SMOKE;
+    const drift = (3.5 + this.rnd() * 3.5) * this.ppm * (slow ? 1.5 : 1);
+    puff.setTint(tint).setPosition(x, y).setScale(s * 0.6).setAlpha(alpha).setVisible(true);
     this.scene.tweens.add({
       targets: puff,
       x: x + drift * 0.8,
       y: y - drift,
       alpha: 0,
-      scale: s * 1.9,
-      duration: 1700 + this.rnd() * 800,
+      scale: s * grow,
+      duration: (1700 + this.rnd() * 800) * (slow ? 2.2 : 1),
       onComplete: () => {
         puff.setVisible(false);
         this.smokePool.push(puff);
@@ -178,6 +234,7 @@ export class FireLayer {
   /** Az égő tüzek bejárása (pl. az esti megvilágításhoz): hely méterben és a láng fél szélessége. */
   forEach(fn: (x: number, y: number, size: number) => void): void {
     for (const fire of this.fires) fn(fire.x, fire.y, fire.size * Math.min(1, fire.left / DYING));
+    for (const h of this.hearths) fn(h.x, h.y, 0.45);
   }
 
   /** A téglalapba (méter) eső tüzek gyorsan kialszanak (pl. a visszaépült házon, a visszanőtt fán). */
@@ -187,7 +244,7 @@ export class FireLayer {
     }
   }
 
-  /** Minden tűz kialszik (új kör). */
+  /** Minden tűz kialszik (új kör) – a kemencék tovább égnek. */
   clear(): void {
     for (const fire of this.fires) this.release(fire);
     this.fires.length = 0;

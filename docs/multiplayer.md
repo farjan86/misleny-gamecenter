@@ -272,6 +272,16 @@ beléphet és kiléphet, és addig fut, amíg a gazdája le nem állítja. (A k�
   látszó) játékosok is ritkábban frissülnek, mint a közeliek – így a forgalom
   játékosonként nem nő a létszámmal arányosan.
 
+## Kormány-jelentések
+
+Ha egy játékosnál a kormány nem működik, a böngészője elküldi, mit lát (lásd
+gameplay.md, „Kormány-ellenőrzés”). A szerver a `logs/kormany.txt`-be írja
+(`WHEEL_LOG_FILE`; alapból a játéknapló mellé), jelentésenként egy fejléccel:
+időpont és játékosnév (belépés nélkül: „belépés nélkül”). Belépés nélkül is
+fogadja; kapcsolatonként legfeljebb 8 jelentést, másodpercenként egyet, egyenként
+legfeljebb 4000 karaktert (vezérlőkarakterek nélkül). A jelentésben nincs személyes
+adat: a böngésző típusa, a rendszer, az eszközök neve és állapota.
+
 ## Játéknapló: ki mennyit játszott
 
 A szerver egy egyszerű szöveges fájlba írja, **ki mikor és mennyi ideig

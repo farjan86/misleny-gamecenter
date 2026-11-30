@@ -14,7 +14,7 @@ is csak kulccsal lehet belépni.
 | `%USERPROFILE%\.ssh\oracle_tank` | a belépő kulcs titkos fele – senkinek nem szabad odaadni |
 | `/opt/tank/app` | a játék és a szerver (minden frissítéskor kicserélődik) |
 | `/opt/tank/data` | fiókok, adminok (`admins.txt`), nyitott játékok |
-| `/opt/tank/logs` | a statisztika napló |
+| `/opt/tank/logs` | a statisztika napló, a kormány-jelentések (`kormany.txt`; letöltés: `kormany-naplo.bat` → `logs\kormany-felho.txt`) |
 | `/opt/tank/backup` | napi mentés az adatokról (14 napig) |
 | `mentes\` (gyökér, git-ből kihagyva) | minden frissítéskor ide is letöltődik az adatok másolata |
 | `/etc/cloudflared` | az alagút beállítása és kulcsa |

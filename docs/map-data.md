@@ -7,7 +7,7 @@
 | **OpenStreetMap** (Overpass API) | utak, épületek, területhasználat, vizek, tájékozódási pontok – ez az elsődleges forrás | ODbL 1.0 |
 | **Microsoft Global ML Building Footprints** | épületalaprajzok ott, ahol az OSM-ben nincs épület | ODbL 1.0 |
 | Fotók a `pictures/` mappában | néhány középület és környezetük megjelenése (kézzel felvéve) | lásd lent |
-| Vázlatrajzok a pálya készítőjétől (3 db) | 92 ház és kb. 950 fa a Csikósvölgy, a Pusztarét, a Kiskozári és a Fűzfa utca környékén, ahol az adatokban nincs épület, vagy csak töredék van (kézzel felvéve) | nem OSM-adat, lásd lent |
+| Vázlatrajzok a pálya készítőjétől (3 db) | 91 ház és kb. 950 fa a Csikósvölgy, a Pusztarét, a Kiskozári és a Fűzfa utca környékén, ahol az adatokban nincs épület, vagy csak töredék van (kézzel felvéve) | nem OSM-adat, lásd lent |
 
 - Forrásmegjelölés: **© OpenStreetMap közreműködők** – <https://www.openstreetmap.org/copyright>;
   a kiegészítő alaprajzoknál: Microsoft Building Footprints –
@@ -33,7 +33,7 @@ forrásból származó felvétel, ezért a mappa **nincs verziókezelés alatt**
 | Elem | Forrás |
 |---|---|
 | Utak nyomvonala, típusa, neve | OSM |
-| Épületek alaprajza és helye | OSM (1569 db); ahol ott nincs: Microsoft (1147 db); néhány új beépítésű utcában vázlatrajzról kézzel felvett ház (92 db) – lásd „Kézzel felvett és generált házak” |
+| Épületek alaprajza és helye | OSM (1569 db); ahol ott nincs: Microsoft (1147 db); néhány új beépítésű utcában vázlatrajzról kézzel felvett ház (91 db) – lásd „Kézzel felvett és generált házak” |
 | Területhasználat (lakóterület, park, szántó, erdő, kiskert…), vizek, patakok | OSM |
 | Tájékozódási pontok (hivatal, templomok, posta, rendőrség…) | OSM |
 | Zebrák helye | OSM-ből levezetve (lásd lent) |
@@ -139,7 +139,7 @@ OSM-ben alig van ház, a Microsoft-adatban pedig sok helyen csak
 épülettöredékek vannak (20–90 m²-es foltok a valódi házak helyén), vagy
 semmi. Itt a házak egy külön jelölt forrásból jönnek:
 
-- **Kézzel felvett házak** (`src: "hand"`, 92 db) –
+- **Kézzel felvett házak** (`src: "hand"`, 91 db; a rajzon 92, egy melléképület helyén kemence áll) –
   [`assets/maps/landmarks/misleny-kozpont.houses.json`](../assets/maps/landmarks/misleny-kozpont.houses.json).
   A pálya készítőjétől kapott három vázlatrajz alaprajzai, a pálya utcáihoz
   igazítva: minden ház az utcájától a rajz szerinti távolságra áll, a rajz és
@@ -174,17 +174,22 @@ pedig nem fér el mellette.
 ### Útszélességek és utcakeresztmetszet
 
 Az OSM-ben ezen a területen nincs szélességadat, ezért az utak típusonként
-rögzített, a játékhoz igazított szélességet kapnak. A közutak kétsávosak: a
-3,5 m széles tankból kettő kényelmesen elfér egymás mellett.
+rögzített, a játékhoz igazított szélességet kapnak. A közutak kétsávosak, és
+bőven szélesebbek a valóságosnál: a 3,5 m széles tankból kettő kényelmesen elfér
+egymás mellett, és a nagyobb tankok is a füves sávon kívül, az aszfalton
+tudnak manőverezni (2026. 11. 22.: a szélességek kb. 25%-kal nőttek – a lakóutcák
+átlaga 10,5 → 12,8 m, a főutaké 15,8 → 19,1 m).
 
 | Típus | Szélesség | Legkisebb | Mellette |
 |---|---|---|---|
-| főút (`primary`, `secondary`) | 16 m | 12 m | 0,6 m zúzottköves padka, füves sáv fasorral – járda nincs |
-| gyűjtőút (`tertiary`) | 13 m | 10 m | mint a főútnál |
-| lakóutca (`residential`) | 11 m | 8,5 m | 1,8 m füves sáv, majd 1,2 m járda |
-| lakó-pihenő övezet (`living_street`) | 9,5 m | 7,5 m | mint a lakóutcánál |
-| összekötő út (`unclassified`) | 11 m | 8,5 m | füves sáv, járda nélkül |
-| szervizút (`service`) | 6,5 m | 4,5 m | – |
+| főút (`primary`, `secondary`) | 20 m | 14 m | 0,6 m zúzottköves padka, füves sáv fasorral – járda nincs |
+| gyűjtőút (`tertiary`) | 16,5 m | 12 m | mint a főútnál |
+| lakóutca (`residential`) | 14 m | 10,5 m | 1,8 m füves sáv, majd 1,2 m járda |
+| lakó-pihenő övezet (`living_street`) | 12 m | 9 m | mint a lakóutcánál |
+| összekötő út (`unclassified`) | 14 m | 10,5 m | füves sáv, járda nélkül |
+| szervizút (`service`) | 8 m | 5,5 m | – |
+| fel- és lehajtó (`*_link`) | 11 m | – | – |
+| gyalogos övezet (`pedestrian`) | 8,5 m | – | – |
 | földút (`track`) | 4,5 m | – | – |
 | kerékpárút | 3 m | – | szürke aszfalt |
 | gyalogút | 2,5 m | – | – |
@@ -193,7 +198,7 @@ A főút keresztmetszete a Pécsi utcáról készült fotót követi (kétsávos
 felezővonallal, járda helyett füves sáv és fasor, mellette külön aszfaltos
 kerékpárút, betonoszlopok). Ha egy útdarab mentén az épületek jellemzően
 közelebb állnak, mint amennyi helyet az út kér, az útdarab a „legkisebb"
-értékig szűkül – ez a 427 útdarabból 49-et érint. (A szűkítés a beépítés
+értékig szűkül – ez a 427 útdarabból 68-at érint. (A szűkítés a beépítés
 jellemző távolságához igazodik, nem a legközelebbi házhoz: az út mentén mért
 távolságok alsó negyede számít.)
 
@@ -203,11 +208,11 @@ A játékban az utak a valóságosnál szélesebbek, ezért néhány ház alapra
 belelógna az úttestbe. A feldolgozó ezeket **szándékosan módosítja**:
 
 - ahol egy épület a közút úttestjébe (vagy a mellette hagyott 0,6 m-es sávba)
-  érne, ott az alaprajzát az út szélével párhuzamosan levágja – ez **295
+  érne, ott az alaprajzát az út szélével párhuzamosan levágja – ez **327
   épületet** érint;
 - ha így az épület alapterületének 35%-ánál (vagy 12 m²-nél) kevesebb
   maradna, vagy az út az épület közepén megy át, az épület kimarad – ez
-  **8 épület**;
+  **10 épület**;
 - a fotók alapján felvett három épület (hivatal, templom, rendőrség)
   változatlan marad;
 - a kézzel felvett tereptárgyak (lámpák, fák, padok, zászlórudak) közül az
@@ -261,7 +266,7 @@ területhasználattól függ. A helyük tehát hihető, de nem a valóságot mut
 
 | Réteg | Darab |
 |---|---|
-| Épület | 2808 (1569 OSM – ebből 431 típus nélküli –, 1147 Microsoft, 92 kézzel felvett) |
+| Épület | 2791 (1571 OSM – ebből 431 típus nélküli –, 1139 Microsoft, 91 kézzel felvett) |
 | Útdarab | 427 (25 főút-darab `primary`, 18 `secondary`, 119 lakóutca, 15 lakó-pihenő övezet, 9 összekötő út, 64 szervizút, 82 földút, 74 gyalogút, 9 kerékpárút, 10 ösvény) |
 | Utcanév | 62 |
 | Terület | 90 |
@@ -306,6 +311,18 @@ hivatalnál a torony a déli szárny keleti végén, a templomnál a torony az
 alaprajz délnyugati kiugrásán). A tárgyak helye és mérete szemmértékkel
 becsült, nem felmérés; a tetők gerincvonalai az alaprajzból és a fotókból
 következtetett közelítések.
+
+**Kerti kemencék** (`ovens`; a pálya készítőjének kérésére, a
+`pictures/kemence.png` vázlaton X-szel jelölt két helyen)
+
+- Kiskozári utca keleti oldala (a Csikósvölgytől északra a 4. telek): a ház
+  melletti melléképület helyén – az épület ott kimarad a pályáról;
+- Csikósvölgy déli oldala (a kanyar után a 2. telek): a ház mögötti kertben;
+- mindkettő fatüzelésű: téglatalapzat (4,2 × 3,7 m, akadály, a lövés is
+  megáll rajta), meszelt kupola, a szájuk nyugatra, a ház felé néz, benne
+  izzik a parázs, mellettük farakás; a kéményükből folyamatosan száll a
+  füst (csak megjelenítés), este a parázs fénye is látszik;
+- körülöttük nincs generált fa vagy bokor (3 m-en belül).
 
 ## Az épületek megjelenítése
 

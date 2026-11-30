@@ -24,13 +24,34 @@ export const PICKUP_KINDS = [
 ] as const;
 export type PickupKind = (typeof PICKUP_KINDS)[number];
 /**
- * Fegyverek: a tanknál egyszerre egy lehet. A felvett fegyver addig marad meg,
- * amíg a tank másikat nem vesz fel, vagy ki nem lövik (utána újra az
- * alaplövedék van).
+ * Fegyverek: a felvettek mind megmaradnak a tanknál (a fegyvertárában), amíg ki nem lövik
+ * (utána újra csak az alaplövedék van); közülük egy az aktív, a játékos választja ki
+ * (görgő, számbillentyű, kormánygomb). Az újonnan felvett fegyver rögtön aktív lesz.
+ * A lövést módosító tárgyak (hármas lövés, gyorstöltő, pattanó lövedék) mindig az aktív
+ * fegyverre hatnak.
  */
 export const WEAPON_KINDS = ['heavy', 'rocket', 'laser', 'flame'] as const;
 export type WeaponKind = (typeof WEAPON_KINDS)[number];
 export const isWeapon = (kind: PickupKind): kind is WeaponKind => (WEAPON_KINDS as readonly string[]).includes(kind);
+
+/** A választható fegyverek sorrendje (a görgő és az 1–5 számbillentyű is ezt követi): az alaplövedék mindig megvan. */
+export const WEAPON_SLOTS = ['basic', ...WEAPON_KINDS] as const;
+export type WeaponSlot = (typeof WEAPON_SLOTS)[number];
+
+/** A tank fegyverei a választás sorrendjében (az alaplövedékkel együtt). */
+export function ownedSlots(tank: { arsenal: readonly WeaponKind[] }): WeaponSlot[] {
+  return WEAPON_SLOTS.filter((s) => s === 'basic' || tank.arsenal.includes(s));
+}
+
+/** Az aktív fegyver választási helye. */
+export const activeSlot = (tank: { weapon: WeaponKind | null }): WeaponSlot => tank.weapon ?? 'basic';
+
+/** A következő (dir = 1) vagy az előző (dir = −1) meglévő fegyver, körbe. */
+export function stepWeapon(tank: { weapon: WeaponKind | null; arsenal: readonly WeaponKind[] }, dir: 1 | -1): WeaponSlot {
+  const owned = ownedSlots(tank);
+  const at = Math.max(0, owned.indexOf(activeSlot(tank)));
+  return owned[(at + dir + owned.length) % owned.length];
+}
 /** Lövésszámra szóló tárgy: a hármas lövés PICKUP.tripleShots lövésig tart, bármelyik fegyverrel. */
 export type AmmoKind = 'triple';
 /** Töltetekben számolódnak (pajzs, olaj) vagy azonnal hatnak (javítás). */
@@ -45,11 +66,12 @@ export const TIMED_KINDS = PICKUP_KINDS.filter((k): k is TimedKind => !isWeapon(
 /**
  * duration: a hatás ideje másodpercben (csak az időzített tárgyaknál; a
  * fegyvereknél, a lövésszámra szóló és a töltetes tárgyaknál 0);
- * weight: milyen gyakran kerül ilyen tárgy a pályára a többihez képest.
+ * weight: milyen gyakran kerül ilyen tárgy a pályára a többihez képest. A fegyverek ritkábbak
+ * (együtt kb. minden tizedik tárgy), mert a felvett fegyverek megmaradnak.
  */
 export const PICKUPS: Record<PickupKind, { duration: number; weight: number }> = {
   /** nehéz lövedék: nagyobb robbanás, nagyobb lőtáv, dupla sebzés */
-  heavy: { duration: 0, weight: 12 },
+  heavy: { duration: 0, weight: 6 },
   /** hármas lövés: egyszerre három lövedék (rakéta, lézersugár) legyezőben, PICKUP.tripleShots lövésig */
   triple: { duration: 0, weight: 12 },
   /** gyorstöltő: jóval rövidebb idő két lövés között */
@@ -57,9 +79,9 @@ export const PICKUPS: Record<PickupKind, { duration: number; weight: number }> =
   /** pattanó lövedék: a falról kétszer visszapattan, mielőtt robban; 60 másodpercig tart */
   ricochet: { duration: 60, weight: 9 },
   /** rakéta: lassan indul, felgyorsul, messzire repül, nagyot robban */
-  rocket: { duration: 0, weight: 10 },
+  rocket: { duration: 0, weight: 5 },
   /** lézer: azonnal célba érő sugár, nagy lőtávval */
-  laser: { duration: 0, weight: 9 },
+  laser: { duration: 0, weight: 4 },
   /** olajfolt: lerakható töltetek; aki ráhajt, megcsúszik */
   oil: { duration: 0, weight: 10 },
   /** javítókészlet: azonnal visszaad PICKUP.repairAmount életerőt; a leggyakoribb tárgy (kb. minden ötödik) */
@@ -88,7 +110,7 @@ export const PICKUPS: Record<PickupKind, { duration: number; weight: number }> =
   /** kiegészítő géppuska: amíg tart, magától lő a közeli ellenségre a fő fegyver mellett */
   gun: { duration: 60, weight: 9 },
   /** lángszóró: fegyver; amíg van üzemanyaga, folyamatos lángcsóvát lő, ami mindent felgyújt */
-  flame: { duration: 0, weight: 8 },
+  flame: { duration: 0, weight: 4 },
 };
 
 /** Az ellátó teherautó rakománya: fegyverek és képességek. */

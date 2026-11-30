@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GameMap, nearestOnPolyline, pointInPolygon, SpatialIndex } from '../src/game/maps/GameMap';
+import { GameMap, nearestOnPolyline, OVEN, ovenPoint, pointInPolygon, SpatialIndex } from '../src/game/maps/GameMap';
 import { renderChunk, setSupersample } from '../src/game/maps/chunkRender';
 import { renderCanopy, renderMap } from '../src/game/maps/raster';
 import { placeRoadLabels } from '../src/game/maps/roadLabels';
@@ -195,6 +195,24 @@ describe('fotók alapján felvett épületek', () => {
     expect(map.speedFactor(th.x + 10, th.y)).toBe(1);
   });
 
+  it('a két kerti kemence a helyén: nincs alatta épület, fa sincs rajta, és akadály', () => {
+    const ovens = lm.ovens ?? [];
+    expect(ovens).toHaveLength(2);
+    for (const o of ovens) {
+      expect(data.buildings.some((b) => pointInPolygon(o.x, o.y, b.pts)), `(${o.x}, ${o.y})`).toBe(false);
+      // a talapzat széle akadály (elölről és oldalról is)
+      const front = ovenPoint(o, OVEN.halfL + 0.3);
+      const side = ovenPoint(o, 0, OVEN.halfW + 0.3);
+      expect(map.walls.resolveCircle(front.x, front.y, 0.5).hit).toBe(true);
+      expect(map.walls.resolveCircle(side.x, side.y, 0.5).hit).toBe(true);
+      for (const n of map.treeIndex.query(o.x - 3, o.y - 3, o.x + 3, o.y + 3)) {
+        expect(Math.hypot(map.trees[n].x - o.x, map.trees[n].y - o.y)).toBeGreaterThan(3);
+      }
+    }
+    // a Kiskozári utcai kemence a ház melletti melléképület helyén áll
+    expect(map.nearestRoad(ovens[0].x, ovens[0].y, 60, true)?.road.name).toBe('Kiskozári utca');
+  });
+
   it('a tér, a gyep és a virágágyás területére nem kerül generált fa; a hivatal mögött erdő van', () => {
     const clear = lm.areas.filter((a) => a.kind !== 'woodland').map((a) => a.ring);
     const handPlaced = new Set(lm.trees.map((t) => `${t.x.toFixed(1)},${t.y.toFixed(1)}`));
@@ -233,7 +251,8 @@ describe('utcakép: zebrák, növényzet, utcanevek', () => {
     let alley = 0;
     for (const tree of map.trees) {
       if (tree.kind !== 3) continue;
-      const road = map.nearestRoad(tree.x, tree.y, 12, true);
+      // a fasor a főút padkáján túl, a füves sávban áll (az út tengelyétől kb. 13 m-re)
+      const road = map.nearestRoad(tree.x, tree.y, 16, true);
       if (road?.road.name === 'Pécsi utca' && road.road.kind === 'secondary') alley++;
     }
     expect(alley).toBeGreaterThan(60);

@@ -605,5 +605,19 @@
       "r": 1.6,
       "kind": 3
     }
+  ],
+  "ovens": [
+    {
+      "note": "Kiskozári utca, a ház melletti melléképület helyén",
+      "x": 756.8,
+      "y": 510,
+      "angle": 3.14
+    },
+    {
+      "note": "Csikósvölgy, a ház mögötti kertben",
+      "x": 683,
+      "y": 601,
+      "angle": 3.14
+    }
   ]
 }

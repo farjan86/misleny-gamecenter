@@ -17,6 +17,14 @@ const LOGIN_LOCK_MS = 15 * 60 * 1000;
 /** Egy fiókra ennyi sikertelen belépés után 15 percig nem lehet jelszóval belépni (bárhonnan); a megőrzött kulcsos belépés megy. */
 const LOGIN_FAILURES_PER_ACCOUNT = 20;
 
+/** kapcsolatonként ennyi kormány-jelentés kerülhet a naplóba */
+const WHEEL_REPORTS = 8;
+
+/** A jelentés szövege a naplóba: legfeljebb 4000 karakter, vezérlőkarakterek nélkül (a sortörés marad). */
+export function cleanReport(text: string): string {
+  return text.slice(0, 4000).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ');
+}
+
 interface Session {
   message(text: string): void;
   close(): void;
@@ -37,6 +45,8 @@ export class Gate {
     private readonly accounts: Accounts,
     /** a játéknapló (lásd stats.ts); nélküle nincs naplózás */
     private readonly stats: StatsLog | null = null,
+    /** a kormány-ellenőrzés jelentéseinek naplója (ki, mit lát a böngészője); nélküle eldobjuk */
+    private readonly wheelLog: ((who: string, text: string) => void) | null = null,
   ) {}
 
   /** A statisztika mintavétele: az előző óta `seconds` telt el. */
@@ -60,6 +70,9 @@ export class Gate {
     let pendingAccount = '';
     let busy = false;
     let closed = false;
+    /** a kormány-jelentések száma és az utolsó ideje (az elárasztás ellen) */
+    let wheelReports = 0;
+    let wheelAt = 0;
     const here: Visit = this.stats?.begin() ?? { name: '', solo: false, start: new Date(), multiSeconds: 0, soloSeconds: 0 };
     this.present.add(here);
     const send = (message: ServerMessage): void => link.send(encode(message));
@@ -154,6 +167,15 @@ export class Gate {
         // egyjátékos meccs indult a böngészőben: csak a statisztika jegyzi (belépés nélkül is)
         if (msg.t === 'solo') {
           here.solo = true;
+          return;
+        }
+        // kormány-ellenőrzés: a naplóba kerül (belépés nélkül is); kapcsolatonként legfeljebb 8, másodpercenként 1
+        if (msg.t === 'wheelReport') {
+          const now = Date.now();
+          if (typeof msg.text !== 'string' || wheelReports >= WHEEL_REPORTS || now - wheelAt < 1000) return;
+          wheelReports++;
+          wheelAt = now;
+          this.wheelLog?.(account || 'belépés nélkül', cleanReport(msg.text));
           return;
         }
         // a nevet a fiók adja: a kliens nem jelentkezhet be maga

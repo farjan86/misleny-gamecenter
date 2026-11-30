@@ -3,7 +3,7 @@
 // tornya, valamint a környezetük – térkő, gyep, virágágyás, padok, zászlók,
 // parkoló autók.
 
-import { CAR_SIZE, pointInPolygon, type GameMap } from './GameMap';
+import { CAR_SIZE, OVEN, ovenPoint, pointInPolygon, type GameMap } from './GameMap';
 import {
   c,
   cssColor,
@@ -13,6 +13,7 @@ import {
   forRect,
   hash,
   maskBuf,
+  mix,
   mottled,
   shade,
   strokeLine,
@@ -132,6 +133,15 @@ export function markLandmarkShadows(map: GameMap, t: RasterTarget): void {
   }
   for (const p of lm.flagpoles) strokeLine(t, [p.x, p.y, p.x + 5, p.y + 5], Math.max(0.75, 0.07 * s), mark);
   for (const [x, y] of lm.lamps) strokeLine(t, [x, y, x + 2.6, y + 2.6], Math.max(0.75, 0.08 * s), mark);
+  // a kemence kupolája és kéménye magasabb a talapzatnál
+  for (const o of lm.ovens ?? []) {
+    const dome = ovenPoint(o, OVEN.domeU);
+    forDisc(t, (dome.x + 0.9) * s, (dome.y + 0.9) * s, OVEN.domeR * s, (idx, dx, dy) => {
+      if (dx * dx + dy * dy <= OVEN.domeR * OVEN.domeR * s * s) mark(idx);
+    });
+    const chimney = ovenPoint(o, OVEN.chimneyU);
+    strokeLine(t, [chimney.x, chimney.y, chimney.x + 1.7, chimney.y + 1.7], Math.max(1, 0.45 * s), mark);
+  }
 }
 
 // --- tárgyak a talajrétegen ----------------------------------------------------------
@@ -176,6 +186,9 @@ export function drawLandmarkProps(map: GameMap, t: RasterTarget): void {
     });
   }
 
+  // kerti, fatüzelésű kemencék: téglatalapzat, meszelt kupola, a szájában parázs, fölötte kémény
+  for (const o of lm.ovens ?? []) drawOven(t, o);
+
   // zászlórudak és lámpaoszlopok talpa
   for (const p of lm.flagpoles) {
     const r = 0.22 * s;
@@ -190,6 +203,73 @@ export function drawLandmarkProps(map: GameMap, t: RasterTarget): void {
       if (dx * dx + dy * dy <= r * r) buf[idx] = c(0x34343a);
     });
   }
+}
+
+/** Egy kerti kemence felülnézetből (a szája az `angle` irányába néz). */
+function drawOven(t: RasterTarget, o: { x: number; y: number; angle: number }): void {
+  const s = t.scale;
+  const { buf } = t;
+  const cos = Math.cos(o.angle);
+  const sin = Math.sin(o.angle);
+  const brick = c(0x9a5038);
+  const lime = c(0xeee6d2);
+
+  // a tüzelőfa rakása a kemence oldalánál
+  const pile = ovenPoint(o, -0.5, OVEN.halfW + 0.55);
+  forRect(t, pile.x * s, pile.y * s, o.angle, 0.95 * s, 0.42 * s, 0, (idx, u, v, wx) => {
+    const log = Math.floor((v / s + 0.42) / 0.21);
+    const across = ((v / s + 0.42) % 0.21) / 0.21;
+    if (across < 0.12 || across > 0.88) buf[idx] = c(0x3e2a1c);
+    else if (Math.abs(u) > 0.95 * s - 0.08 * s) buf[idx] = c(0xd9b585); // a fahasábok vágott vége
+    else buf[idx] = shade(log & 1 ? c(0x7a5232) : c(0x8c6040), 0.9 + (hash(wx >> 1, log) & 3) * 0.05);
+  });
+
+  forRect(t, o.x * s, o.y * s, o.angle, OVEN.halfL * s, OVEN.halfW * s, 0, (idx, u, v, wx, wy) => {
+    const um = u / s;
+    const vm = v / s;
+    // a kémény (a száj fölött, a kupola elején)
+    if (um > OVEN.chimneyU - 0.22 && um < OVEN.chimneyU + 0.22 && Math.abs(vm) < 0.26) {
+      const hole = Math.abs(um - OVEN.chimneyU) < 0.11 && Math.abs(vm) < 0.12;
+      const rim = Math.abs(um - OVEN.chimneyU) > 0.17 || Math.abs(vm) > 0.21;
+      buf[idx] = hole ? c(0x17120f) : rim ? c(0x5c2a1c) : c(0x8a4030);
+      return;
+    }
+    // a száj: boltíves nyílás, mélyén parázs
+    if (um > OVEN.mouthU - 0.4 && um < OVEN.mouthU + 0.42 && Math.abs(vm) < 0.44) {
+      const frame = Math.abs(vm) > 0.33 || um > OVEN.mouthU + 0.32;
+      if (frame) buf[idx] = c(0x6a3424);
+      else {
+        const h = hash(wx, wy) & 7;
+        const deep = um < OVEN.mouthU + 0.05;
+        buf[idx] = deep ? (h === 0 ? c(0xffc14a) : h < 3 ? c(0xff7a22) : c(0xb8401a)) : h < 2 ? c(0x5a2616) : c(0x2a1c16);
+      }
+      return;
+    }
+    // a meszelt kupola, felülről (északnyugatról) világítva
+    const du = um - OVEN.domeU;
+    const r = Math.hypot(du, vm);
+    if (r < OVEN.domeR) {
+      const q = r / OVEN.domeR;
+      const wxDir = (du * cos - vm * sin) / OVEN.domeR;
+      const wyDir = (du * sin + vm * cos) / OVEN.domeR;
+      let light = 1.02 - 0.32 * q * q - 0.16 * (wxDir + wyDir);
+      if (q > 0.93) light *= 0.72; // a kupola alja, ahol a talapzatra ül
+      const soot = Math.max(0, 1 - Math.hypot(um - OVEN.chimneyU - 0.15, vm) / 0.75); // kormos a kémény körül
+      const speck = (hash(wx, wy) & 15) === 0 ? 0.9 : 1;
+      buf[idx] = shade(mix(lime, c(0x6e665c), soot * 0.55), light * speck);
+      return;
+    }
+    // a téglatalapzat
+    const edge = Math.min(OVEN.halfL - Math.abs(um), OVEN.halfW - Math.abs(vm));
+    if (edge < 0.07) {
+      buf[idx] = c(0x4a2418);
+      return;
+    }
+    const course = Math.floor((vm + 4) / 0.14);
+    const joint = (um + 4 + (course & 1) * 0.13) % 0.26;
+    if (joint < 0.03 || (vm + 4) % 0.14 < 0.025) buf[idx] = c(0xb8ad9c);
+    else buf[idx] = shade(brick, 0.86 + (hash(Math.floor((um + 4 + (course & 1) * 0.13) / 0.26), course) & 3) * 0.06);
+  });
 }
 
 // --- kiemelt épületek teteje ---------------------------------------------------------
